@@ -2,12 +2,16 @@
 
 import copy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lifecycle_archive_verify import check_results
+from lifecycle_archive_verify import ArchiveQualification, check_results
 from lifecycle_runtime_cases import packet, phase_cases
 
 
@@ -42,6 +46,32 @@ class ReplayOracleTest(unittest.TestCase):
             processing_id=self.tagged["processing_id"],
             detection_id=self.tagged["matches"][0]["detection_id"],
         )
+
+    def test_core_failure_retains_sanitized_observation_and_registered_expectations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            runtime = SimpleNamespace(root=root / "deployment")
+            qual = ArchiveQualification(root, runtime, {}, None, root / "probe")
+            qual.oracle.events[(self.replay_run, self.event)] = {}
+            record = {"output": {"kind": "tagged", "document": {"private": "test-only-payload"}}}
+            failure = ValueError("lifecycle_oracle_unexpected_event")
+            report: dict[str, Any] = {}
+            with (
+                patch.object(qual.oracle, "check", side_effect=failure),
+                patch.object(
+                    qual, "run", side_effect=lambda _: qual.check_output_records([record])
+                ),
+                self.assertRaises(ValueError) as caught,
+            ):
+                qual.run_core(report)
+            self.assertIs(caught.exception, failure)
+            self.assertEqual(
+                report["expected_events"], [{"run_id": self.replay_run, "event_id": self.event}]
+            )
+            observed = report["oracle_failure_observations"][0]["actual_output_summary"][0]
+            self.assertEqual(observed["kind"], "tagged")
+            self.assertNotIn("test-only-payload", str(report))
+            self.assertTrue(list((root / "qualification-private-evidence").glob("*/*.json")))
 
     def verify(self, tagged, detection):
         result = dict(

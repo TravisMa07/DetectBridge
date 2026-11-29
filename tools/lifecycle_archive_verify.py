@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import subprocess
+import time
 import traceback
 import uuid
 from typing import Any
@@ -557,6 +558,20 @@ def run_replays(work, manifest, wires, bundles, report):
 class ArchiveQualification(Qualification):
     """Publish through the production admission API and keep the frozen worker oracle."""
 
+    def run_core(self, report):
+        self.case_admissions: list[dict[str, Any]] = []
+        try:
+            self.run("core")
+        except Exception:
+            report["case_admissions"] = self.case_admissions.copy()
+            report["oracle_failure_observations"] = self.oracle_failure_observations
+            report["expected_events"] = [
+                dict(run_id=run, event_id=event) for run, event in sorted(self.oracle.events)
+            ]
+            raise
+        finally:
+            report["core"] = self.coverage
+
     def add_case(
         self,
         case,
@@ -567,7 +582,16 @@ class ArchiveQualification(Qualification):
         receipt_states=None,
     ):
         if receipts is None:
+            started = time.monotonic_ns()
             receipts = self.runtime.admit(case["worker_id"], case["admissions"])
+            self.case_admissions.append(
+                dict(
+                    run_id=case["run_id"],
+                    expected_event_id=case["expected"]["event_id"],
+                    receipt_count=len(receipts),
+                    admission_elapsed_ns=time.monotonic_ns() - started,
+                )
+            )
         return super().add_case(
             case, bundle_name, publication, receipts, registration, receipt_states
         )
@@ -673,8 +697,7 @@ def actual(report, folder, work):
                 key: value[key] for key in ("Id", "RepoDigests", "Architecture", "Os")
             }
         qual = ArchiveQualification(folder, runtime, bundles, store, JARS["probe"])
-        qual.run("core")
-        report["core"] = qual.coverage
+        qual.run_core(report)
         report["phase"] = "archive_and_recover"
         capture_work = work / "capture"
         capture_work.mkdir(mode=0o700)

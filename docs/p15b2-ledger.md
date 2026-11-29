@@ -171,3 +171,27 @@ edges under the open P13 Windows input schema. The closed context check now
 rejects all three. The original red and corrected component log hashes are
 `588458d19b4e62ef9c1ea82bb54d6538b5c65920f3ab0e3a2ed6f9d77ee3b464`
 and `3a6811b4013f4568f892a7ff3fe88518ba9a7c4f99cf25d58eaec4c802b505a9`.
+
+## Merged-main unexpected tagged event
+
+The [archive qualification on merged main](https://github.com/TravisMa07/DetectBridge/actions/runs/46222392915/job/141220194941)
+at `dcb60f87936950507d146ca41c94da167cde8700` failed during the original
+two-worker workload. The independent oracle rejected a tagged output whose
+run and event ID pair was absent from its registered expectations. The job
+stopped its workers before archive capture. Attempt
+`aede2fe332154bd3a214c9972d30c967` has summary SHA-256
+`fbc02f4289abf477a42fb53bbf1a371dd404d7580480822631366bbe173bb16a`.
+The [original CI artifact](https://github.com/TravisMa07/DetectBridge/actions/runs/46222392915/artifacts/15294499546)
+has ZIP SHA-256 `8913100df76bd391ba298736999d7f6c4595fb892f0a910141fafdb4ce1f289e`.
+The [passing PR archive job](https://github.com/TravisMa07/DetectBridge/actions/runs/46215104820/job/141197747798)
+and failed main job reported the same source inventory SHA-256,
+`c68c257394f509891ef7c469540037e58bcba2c329e73f8716ddcc2b981cf1cf`.
+The failed summary omits the event identity, group closure and source member
+count. The underlying cause is undetermined.
+
+On a core failure, the archive qualification now records registered expected
+run/event pairs, completed scenario coverage, completed case admission times
+and the worker qualifier's sanitized output observations in the CI summary.
+Admission durations measure the controller call. A worker closure, when
+available, comes from the observed output. Raw records stay in the attempt's
+private workspace. The independent check still propagates its original error.

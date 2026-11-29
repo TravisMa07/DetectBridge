@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import uuid
 import zipfile
@@ -413,41 +414,49 @@ class Runtime:
                 os.close(descriptor)
 
     def _usage(self):
+        def fail(error):
+            raise error
+
+        root = local.path_safe(self.root)
+        require(stat.S_ISDIR(root.lstat().st_mode), "private_directory")
         size, entries = 0, 0
-        for directory, folders, files in os.walk(self.root, followlinks=False):
-            relative = Path(directory).relative_to(self.root).parts
+        uid = os.getuid()
+        for directory, folders, files, fd in os.fwalk(root, onerror=fail, follow_symlinks=False):
+            relative = Path(directory).relative_to(root).parts
+            entries += len(folders) + len(files)
+            require(entries <= 65536, "store_limit")
             if (
                 len(relative) == 3
                 and relative[0] == "qualification-batches"
                 and relative[2] in ("attempts", "acknowledgments", "receipts")
             ):
-                # Count but never enter/resolve untrusted metadata members. Their private
-                # regular-file checks occur in prefix order before any API use, so a bad
-                # later directory or symlink cannot suppress an earlier certified fact.
+                # Charge every member without following it. Prefix verification checks
+                # member type and contents in order when the batch is actually read.
                 for name in [*folders, *files]:
-                    info = (Path(directory) / name).lstat()
+                    size += os.stat(name, dir_fd=fd, follow_symlinks=False).st_size
+                folders.clear()
+            else:
+                for name in folders:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    local.check(not stat.S_ISLNK(info.st_mode), "symlink")
+                    require(
+                        stat.S_ISDIR(info.st_mode)
+                        and info.st_uid == uid
+                        and info.st_mode & 0o777 == 0o700,
+                        "private_directory",
+                    )
+                for name in files:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    local.check(not stat.S_ISLNK(info.st_mode), "symlink")
+                    local.check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "regular_file")
+                    mode = (
+                        0o444
+                        if relative == ("artifacts",) and name == "worker-logging.properties"
+                        else 0o600
+                    )
+                    require(info.st_uid == uid and info.st_mode & 0o777 == mode, "private_file")
                     size += info.st_size
-                    entries += 1
-                    require(size <= LIMITS["store_bytes"] and entries <= 65536, "store_limit")
-                folders[:] = []
-                continue
-            for name in folders:
-                item = local.path_safe(Path(directory) / name)
-                info = item.lstat()
-                require(
-                    item.is_dir() and info.st_uid == os.getuid() and info.st_mode & 0o777 == 0o700,
-                    "private_directory",
-                )
-                entries += 1
-            for name in files:
-                item = Path(directory) / name
-                item = local.regular(item)
-                info = item.stat()
-                mode = 0o444 if item == self.root / "artifacts/worker-logging.properties" else 0o600
-                require(info.st_uid == os.getuid() and info.st_mode & 0o777 == mode, "private_file")
-                size += info.st_size
-                entries += 1
-                require(size <= LIMITS["store_bytes"] and entries <= 65536, "store_limit")
+            require(size <= LIMITS["store_bytes"], "store_limit")
         self._entry_count = entries
         return size
 

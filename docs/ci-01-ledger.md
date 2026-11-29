@@ -462,3 +462,29 @@ signed-backlog cases and production faults; default all14/aggregate are unchange
 PR63 remains Draft; same-head historical activation/search failures are retained,
 search diagnostics remain separate, and CI stability/review readiness are unclaimed.
 Parent owns native evidence collection/watch after push; the child never watches.
+
+## P15b2 merged-main activation timeout
+
+The [first main push attempt](https://github.com/TravisMa07/DetectBridge/actions/runs/46168074524/attempts/1)
+on `181aa187955c5e97336c77aa4cc4905dd1b45632` passed transport and lifecycle
+archive qualification. Activation attempt `647e094094304de6a776945ce528cee0`
+passed nine worker scenarios and timed out during partial recovery convergence.
+Its [retained artifact](https://github.com/TravisMa07/DetectBridge/actions/runs/46168074524/artifacts/15273217683)
+has ZIP SHA-256 `d15d88c9ff8b206464fb186a359d4ca7366a2ab5335e4526cfbb671c80e2b116`
+and summary SHA-256 `84ba9c26bd8f43172b4e160ae77ff13dd72b807f0c320bb88f36d05c74dbcc6c`.
+All 101 journal admissions were accounted for at failure. The last predicate
+started with 44.42 seconds remaining and confirmed the exact checkpoint 8.58
+seconds late. Its ACK observation took 45.27 seconds, processing 31 accepted
+records. No unexpected worker failure was reported. The timings include nested
+operations and do not isolate filesystem traversal on the native runner.
+
+Each new ACK requires three store reservations across wire, proof and cursor
+publication. Each reservation scans the store. The controller now traverses
+from open directory descriptors and checks each member with a no-follow stat.
+It still checks ownership, modes, regular-file link counts, quota and free
+space for each reservation. Qualification batch members retain ordered
+validation. A seven-scan local ARM64 comparison on retained deployment
+`4c3a291f98dd43a38e35965cbd0b48f9` returned 32,282,505 bytes and 1,715
+entries on both versions. Median traversal time fell from 74.0 ms to 3.9 ms.
+That measurement covers the store scan only. The convergence deadline and
+signed checkpoint requirements remain in force.

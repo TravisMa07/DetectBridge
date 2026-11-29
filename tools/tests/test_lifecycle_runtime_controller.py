@@ -59,6 +59,40 @@ class ControllerTests(unittest.TestCase):
     plan_bytes: ClassVar[bytes]
     manifest: ClassVar[dict[str, Any]]
 
+    def test_usage_counts_private_tree_and_rejects_unsafe_or_missing_members(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = object.__new__(control.Runtime)
+            runtime.root = Path(folder).resolve()
+            child = runtime.root / "nested"
+            child.mkdir(mode=0o700)
+            source = child / "valid"
+            source.write_bytes(b"123")
+            source.chmod(0o600)
+            self.assertEqual(runtime._usage(), 3)
+            self.assertEqual(runtime._entry_count, 2)
+            link = child / "alias"
+            link.symlink_to(source)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                runtime._usage()
+            link.unlink()
+            os.link(source, link)
+            with self.assertRaisesRegex(ValueError, "regular_file"):
+                runtime._usage()
+            link.unlink()
+            child.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "private_directory"):
+                runtime._usage()
+            child.chmod(0o700)
+            runtime.root = source
+            with self.assertRaisesRegex(ValueError, "private_directory"):
+                runtime._usage()
+            runtime.root = child.parent
+            source.unlink()
+            child.rmdir()
+            runtime.root = runtime.root / "missing"
+            with self.assertRaises((ValueError, OSError)):
+                runtime._usage()
+
     @classmethod
     def setUpClass(cls):
         rule = ROOT / "contracts/lifecycle/v1/fixtures/rule.yml"

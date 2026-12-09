@@ -404,3 +404,5 @@ implemented the candidate-validation adapter. Integration owns HTTP, operator
 qualification, CI and status. Independent review covered authorization, malformed
 candidates, pagination and restart across the PostgreSQL/P15 boundary.
 [Operator guide](management-api.md).
+
+The [P17a ledger](p17a-ledger.md) records local results, failures and open gates.

@@ -69,3 +69,11 @@ passed. The general suite ran 550 tests with 16 environment-dependent skips.
 The focused management and signed browser runs above qualified their own
 runtime paths. Owner review, explicit merge authorization and qualification
 of the actual merged main revision remain open.
+
+## P18 merged-main closeout · December 9, 2026
+
+The owner merged PR #76 at `49d6e5e`. Main push run 48404958146 attempt 1
+passed all applicable jobs and required-checks. The focused PostgreSQL and
+evaluator suite passed all 44 tests. The clean merged-revision browser report
+recorded partial and full convergence and signed revisions 1, 2 and 3.
+Issue #18 is closed as completed and the roadmap card is Done. [P18 closeout](https://github.com/TravisMa07/DetectBridge/issues/18#issuecomment-7566718884).

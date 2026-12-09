@@ -384,9 +384,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P18 — Source/rule administration UI
 
-- Implemented on the P18 branch. Local browser qualification passed for candidate
-  preparation and signed two-worker activation and rollback. See the [contract](p18-design.md)
-  and [qualification ledger](p18-ledger.md). Owner review and merged-main CI remain open.
+- Complete on main at `49d6e5e`. See the [P18 closeout](https://github.com/TravisMa07/DetectBridge/issues/18#issuecomment-7566718884)
+  and [qualification ledger](p18-ledger.md).
 - Depends on: P17.
 - Deliver: source readiness, imports, validation, sample testing, staging,
   activation/convergence and rollback views.
@@ -396,7 +395,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P19 — Operations, detections and replay UI
 
-- Depends on: P18.
+- Depends on: P18 (complete). The [P19 handoff](p19-handoff.md) defines the browser-only
+  operator journey, evidence boundaries and shared P20 console conventions.
 - Deliver: pipeline health, evidence/detection inspection, quality gaps and replay.
 - Resolve: query boundaries, pagination, retention indicators and metric displays.
 - Acceptance: operator can trace evidence and versions, distinguish skip from
@@ -407,7 +407,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 ### P20 — Capacity report
 
 - Depends on: P19.
-- Deliver: repeatable component/end-to-end benchmarks and report.
+- Deliver: repeatable component/end-to-end benchmarks, a report and a Capacity
+  view in the operator console for exploring completed runs and their measurement conditions.
 - Resolve: corpus sizes/mix, supported distinct-rule counts, warm-up, duration,
   load-generation limits and performance regression thresholds.
 - Acceptance: declared hardware and versions, throughput/latency/memory/backlog

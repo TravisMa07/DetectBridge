@@ -427,3 +427,11 @@ were frozen at `1b6df0b`. The [operator guide](management-api.md#run-the-rule-ad
 describes the loopback browser and worker configuration.
 The [qualification ledger](p18-ledger.md) records the tested implementation,
 signed commands, browser evidence and open gates.
+
+## P18 merged-main closeout · December 9, 2026
+
+The owner merged PR #76 at `49d6e5e`. Main push run 48404958146 attempt 1
+passed all applicable jobs and required-checks. The focused PostgreSQL and
+evaluator suite passed all 44 tests. The clean merged-revision browser report
+recorded partial and full convergence and signed revisions 1, 2 and 3.
+Issue #18 is closed as completed and the roadmap card is Done. [P18 closeout](https://github.com/TravisMa07/DetectBridge/issues/18#issuecomment-7566718884).

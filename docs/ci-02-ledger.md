@@ -170,3 +170,9 @@ followed by the requested policy succeeds with one alter. Persistent mismatch
 fails at the comparison. Unknown, missing or malformed observations and admin
 errors still fail. Preserve the original broker backpressure, uncommitted offset
 and recovery assertions in the native search job. Keep #64 open for disposition.
+
+The new opposite-policy-then-match regression failed against the prior helper
+with `IllegalStateException: fault_readback`. After the correction, all 23
+integration-writer Java tests and nine Python policy diagnostic tests passed
+locally, and the search-writer JAR built. Native search qualification exercises
+the actual broker and accounting assertions.

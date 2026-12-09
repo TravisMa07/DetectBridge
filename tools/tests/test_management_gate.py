@@ -13,6 +13,8 @@ from classify_changes import needs_activation, needs_management
 class ManagementGateTests(unittest.TestCase):
     def test_component_paths_select_runtime_gates(self):
         for path in (
+            "packages/admin-ui/src.tsx",
+            "package-lock.json",
             "tools/management_progress.py",
             "tools/management_sql/003_progress.sql",
             "tools/tests/test_management_store.py",
@@ -46,6 +48,18 @@ class ManagementGateTests(unittest.TestCase):
             self.assertTrue(native["run"].endswith(command))
             upload = next(s for s in steps if s.get("with", {}).get("path") == summary)
             self.assertEqual(upload["with"]["if-no-files-found"], "error")
+        for name in ("activation-verification", "lifecycle-verification"):
+            steps = jobs[name]["steps"]
+            browser = next(
+                s for s in steps if s.get("env", {}).get("DETECTBRIDGE_BROWSER_REQUIRED") == "1"
+            )
+            self.assertIn("management_test_postgres.sh", browser["run"])
+            self.assertTrue(
+                any(
+                    "playwright/cli.js install" in s.get("run", "")
+                    for s in steps[: steps.index(browser)]
+                )
+            )
         commands = [s.get("run", "") for s in jobs["lifecycle-archive-verification"]["steps"]]
         positions = [
             next(i for i, cmd in enumerate(commands) if cmd.endswith(tool))

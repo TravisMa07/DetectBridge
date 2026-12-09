@@ -419,3 +419,11 @@ The independent reviewer inspected authorization, retries and authority boundari
 
 The [P17b ledger](p17b-ledger.md) attributes runtime and repository checks and
 records the owner and integration gates.
+
+## P18 operator administration
+
+Based on P17 main at `42a0a55`. The [contract and browser expectations](p18-design.md)
+were frozen at `1b6df0b`. The [operator guide](management-api.md#run-the-rule-administration-ui)
+describes the loopback browser and worker configuration.
+The [qualification ledger](p18-ledger.md) records the tested implementation,
+signed commands, browser evidence and open gates.

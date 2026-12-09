@@ -55,6 +55,10 @@ def valid_job(body):
     operation, args = body["operation"], body["arguments"]
     if not isinstance(args, dict) or not isinstance(operation, str):
         return False
+    from management_admin import valid_admin
+
+    if valid_admin(operation, args):
+        return True
     if operation in ("activate", "rollback"):
         from management_activation import validate_arguments
 
@@ -125,6 +129,11 @@ def make_server(store, credential, port):
                 raise RequestError(400, "duplicate_header")
             return values[0] if values else ""
 
+        def same_origin(self):
+            host = f"127.0.0.1:{self.server.server_port}"
+            if self.header("Host") != host or self.header("Origin") not in ("", "http://" + host):
+                raise RequestError(403, "origin_denied")
+
         def authorize(self):
             token = secret(credential)
             if not re.fullmatch("[0-9a-f]{64}", token):
@@ -132,9 +141,7 @@ def make_server(store, credential, port):
             supplied = self.header("Authorization")
             if not supplied.isascii() or not hmac.compare_digest(supplied, "Bearer " + token):
                 raise RequestError(401, "unauthorized")
-            host = f"127.0.0.1:{self.server.server_port}"
-            if self.header("Host") != host or self.header("Origin") not in ("", "http://" + host):
-                raise RequestError(403, "origin_denied")
+            self.same_origin()
 
         def pagination(self, query):
             try:
@@ -200,6 +207,27 @@ def make_server(store, credential, port):
             from management_store import IdempotencyConflict
 
             try:
+                if self.command == "GET" and self.path in ("/", "/admin.js", "/admin.css"):
+                    self.same_origin()
+                    assets = Path(__file__).resolve().parents[1] / "packages/admin-ui"
+                    name, mime = {
+                        "/": ("index.html", "text/html"),
+                        "/admin.js": ("dist/admin.js", "text/javascript"),
+                        "/admin.css": ("admin.css", "text/css"),
+                    }[self.path]
+                    data = (assets / name).read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", mime + "; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header(
+                        "Content-Security-Policy",
+                        "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                    )
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 status, payload = self.route()
             except RequestError as err:
                 status, payload = err.status, {"error": {"code": err.code}}
@@ -230,6 +258,7 @@ def main():
     worker.add_argument("--root", required=True)
     worker.add_argument("--authority", required=True)
     worker.add_argument("--evaluator-jar", required=True)
+    worker.add_argument("--admin-inbox", type=Path)
     worker.add_argument("--runtime-root", type=Path)
     worker.add_argument("--replay-config", type=Path)
     worker.add_argument("--once", action="store_true")
@@ -245,6 +274,12 @@ def main():
         store.bind_candidate_store(candidate.status()["store_id"])
 
         operations = ["validate_candidate"]
+        inbox = None
+        if args.admin_inbox:
+            from management_admin import FIELDS, execute_admin, private_inbox
+
+            inbox = private_inbox(args.admin_inbox, candidate)
+            operations.extend(k for k in FIELDS if k != "prepare_candidate" or args.runtime_root)
         if args.runtime_root:
             from management_activation import activation_binding
 
@@ -257,6 +292,10 @@ def main():
             operations.append("replay")
 
         def execute(job_id, operation, arguments, report_progress):
+            if inbox and operation in FIELDS:
+                return execute_admin(
+                    candidate, inbox, args.runtime_root, job_id, operation, arguments
+                )
             if operation == "validate_candidate":
                 return validate_candidate(candidate, job_id, arguments["bundle_sha256"])
             if operation == "replay" and replay_config is not None:

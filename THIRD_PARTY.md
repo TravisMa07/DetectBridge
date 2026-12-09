@@ -180,3 +180,10 @@ The management client uses Psycopg and its binary distribution, both version
 distribution hashes. The native management test pulls the official PostgreSQL
 17 Bookworm image by manifest digest. Release packaging and the notices for
 bundled native libraries remain part of the P21 artifact review.
+
+## Operator UI
+
+The browser bundle includes React, React DOM and Scheduler under the MIT
+license. The build embeds their installed license texts in the served
+JavaScript. The npm lockfile records package versions and integrity digests.
+esbuild, TypeScript and Playwright are development and qualification tools.

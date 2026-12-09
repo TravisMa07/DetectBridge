@@ -91,7 +91,9 @@ after both platforms accounted for all 13 acknowledged inputs in its bounded sin
 The [management API](docs/management-api.md) supports local authenticated candidate
 validation, signed activation and rollback, and isolated lifecycle replay jobs.
 The [P17b design](docs/p17b-design.md) defines the qualification and acceptance
-boundary. The operator UI is assigned to P18–P19.
+boundary. The [rule administration UI](docs/management-api.md#run-the-rule-administration-ui)
+uses this listener for candidate preparation, signed deployment and worker status.
+P19 owns detection investigation and replay controls.
 P06 provides local Kafka/Flink infrastructure and optional authenticated OpenSearch.
 Repository hygiene tooling and
 contributor templates were introduced in P01; P02 adds reproducible build tools,

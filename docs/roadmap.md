@@ -369,7 +369,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P17 — Authenticated management API
 
-- In progress. [P17a](p17a-design.md) owns the authenticated validation workflow
+- Completed on main at `42a0a55`. [Owner closeout](https://github.com/TravisMa07/DetectBridge/issues/17#issuecomment-7563915145).
+  [P17a](p17a-design.md) owns the authenticated validation workflow
   and PostgreSQL migrations. [P17b](p17b-design.md) implements signed activation,
   rollback, convergence observations and isolated historical/current replay jobs.
 
@@ -383,6 +384,9 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P18 — Source/rule administration UI
 
+- Implemented on the P18 branch. Local browser qualification passed for candidate
+  preparation and signed two-worker activation and rollback. See the [contract](p18-design.md)
+  and [qualification ledger](p18-ledger.md). Owner review and merged-main CI remain open.
 - Depends on: P17.
 - Deliver: source readiness, imports, validation, sample testing, staging,
   activation/convergence and rollback views.

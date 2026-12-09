@@ -1,16 +1,37 @@
 """P17 operator qualification using the real two-worker controller and private job database."""
 
+import os
+import tempfile
 import time
 import uuid
+from pathlib import Path
 
 from lifecycle_runtime_cases import WORKERS, require
 
 
 def run(q, harness):
+    if os.environ.get("DETECTBRIDGE_BROWSER_REQUIRED"):
+        from management_browser_verify import DeploymentBrowser, browser
+
+        with tempfile.TemporaryDirectory() as inbox, browser(harness) as drive:
+            harness.worker_command.extend(["--admin-inbox", str(Path(inbox).resolve())])
+            return verify(q, harness, DeploymentBrowser(drive, harness))
+    return verify(q, harness)
+
+
+def verify(q, harness, operator=None):
     # Registered but stopped workers allow deterministic partial progress without
     # weakening or manipulating any Flink checkpoint or heartbeat deadlines.
     for worker in WORKERS:
         q.registrations.append(q.runtime.worker(worker))
+
+    def prepare(name, action="activate"):
+        if operator:
+            return operator.prepare(q.bundles[name]["manifest"]["bundle_sha256"], action)
+        return q.proposal(name, action)
+
+    def publish(action, request, key=None):
+        return operator.publish(action) if operator else harness.submit(action, request, key)
 
     def args(proposal, head):
         return dict(
@@ -45,16 +66,18 @@ def run(q, harness):
                     (job["state"] == "succeeded") == actual["converged"],
                     "management_convergence_attribution",
                 )
+                if operator:
+                    operator.observe(progress)
                 return progress
             require(job["state"] in {"queued", "running"}, "management_unexpected_terminal")
             time.sleep(1)
         raise ValueError("lifecycle_qualification_timeout_management_activation")
 
     head = q.runtime.status()
-    proposal = q.proposal("A")
+    proposal = prepare("A")
     request = args(proposal, head)
     key = str(uuid.uuid4())
-    job = harness.submit("activate", request, key)
+    job = publish("activate", request, key)
     require(job["state"] == "queued" and q.runtime.status()["revision"] == 0, "management_queue")
     pending = inspect(job, "pending")
     require(
@@ -67,6 +90,8 @@ def run(q, harness):
         [p["worker_id"] for p in partial["participants"] if p["durable"]] == [WORKERS[0]],
         "management_one_worker",
     )
+    if operator:
+        key = operator.ui("submittedKey")
     require(harness.submit("activate", request, key)["id"] == job["id"], "management_retry")
     q.runtime.start(WORKERS[1])
     active = inspect(job, "converged")
@@ -84,8 +109,8 @@ def run(q, harness):
     require(history == ["pending", "partial", "converged"], "management_progress_history")
 
     # P15a can prepare B, but rollback is legal only after actual prior publication.
-    not_published = q.proposal("B", "rollback")
-    denied = harness.submit("rollback", args(not_published, active))
+    not_published = prepare("B", "rollback")
+    denied = publish("rollback", args(not_published, active))
     harness.dispatch_once()
     refused_rollback = harness.get(denied["id"])
     require(
@@ -94,7 +119,9 @@ def run(q, harness):
         and q.runtime.status()["command_sha256"] == active["command_sha256"],
         "management_unpublished_rollback",
     )
-    proposal_b = q.proposal("B")
+    if operator:
+        operator.ui("alert", text="activation precondition failed")
+    proposal_b = prepare("B")
     stale = harness.submit("activate", args(proposal_b, head))
     harness.dispatch_once()
     refused = harness.get(stale["id"])
@@ -104,9 +131,14 @@ def run(q, harness):
         and q.runtime.status()["command_sha256"] == active["command_sha256"],
         "management_stale_publication",
     )
-    activated_b = inspect(harness.submit("activate", args(proposal_b, active)), "converged")
-    rollback = q.proposal("A", "rollback")
-    restored = inspect(harness.submit("rollback", args(rollback, activated_b)), "converged")
+    if operator:
+        operator.ui("press", label="Load recent jobs")
+        operator.ui("press", label="activate · " + stale["id"])
+        operator.ui("alert", text="activation precondition failed")
+        operator.ui("press", label="prepare_candidate · " + proposal_b["request_id"])
+    activated_b = inspect(publish("activate", args(proposal_b, active)), "converged")
+    rollback = prepare("A", "rollback")
+    restored = inspect(publish("rollback", args(rollback, activated_b)), "converged")
     require(
         activated_b["revision"] == 2
         and restored["revision"] == 3
@@ -120,6 +152,7 @@ def run(q, harness):
     )
     return dict(
         states=history,
+        browser_observed=bool(operator),
         unpublished_rollback_failure=refused_rollback["error"],
         signed_command_sha256=[
             active["command_sha256"],

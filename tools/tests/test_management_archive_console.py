@@ -1,5 +1,6 @@
 """Cursor isolation, physical drill-down, and digest-bound console preview contracts."""
 
+import base64
 import json
 import sys
 import tempfile
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import historical
 from management_api import RequestError
-from management_archive_console import ArchiveConsole, Catalog
+from management_archive_console import ArchiveConsole, Catalog, project
 
 RUN = "eeee0000-0000-4000-8000-000000000001"
 WORKER = "eeee0000-0000-4000-8000-000000000002"
@@ -76,6 +77,142 @@ class ArchiveConsoleTests(unittest.TestCase):
     def publish(self, catalog):
         with patch("management_archive_console.load_catalog", return_value=catalog):
             self.server.refresh()
+
+    def test_undecided_physical_inputs_have_only_proven_dispositions(self):
+        header = dict(
+            manifest=dict(
+                common=dict(
+                    cluster_id="c",
+                    deployment_id="d",
+                    topics={"output": {"name": "out", "id": "out-id"}},
+                ),
+                workers=[dict(worker_id=WORKER, input_topic=dict(name="in", id="in-id"))],
+                objects=[],
+            ),
+            heads={"in": 5, "out": 3},
+        )
+        rows = []
+
+        def wire(topic, offset, value):
+            data = historical.encoded(value)
+            rows.append(
+                dict(
+                    topic=topic,
+                    topic_id=topic + "-id",
+                    partition=0,
+                    offset=offset,
+                    timestamp=15000 + offset,
+                    value=base64.b64encode(data).decode(),
+                )
+            )
+            return dict(
+                cluster_id="c",
+                topic=topic,
+                topic_id=topic + "-id",
+                partition=0,
+                offset=offset,
+                value_sha256=historical.sha(data),
+            )
+
+        records: dict[tuple[str, int], dict] = {}
+        source = {"namespace": "reviewed", "instance": "audit"}
+        ctx = {"run_id": RUN}
+        for n, record_id in enumerate(("pending", "late", "repeat", "repeat")):
+            raw = dict(
+                record_id=record_id,
+                source=source,
+                first_observed="2020-01-01T00:00:00Z",
+                evidence=dict(
+                    sha256="a" * 64,
+                    reference={
+                        "uri": "file:///private/fixture",
+                        "object_sha256": "b" * 64,
+                        "byte_range": {"offset": 11, "length": 7},
+                    },
+                ),
+            )
+            admission = dict(kind="record", raw=raw, context=ctx)
+            records["in", n] = admission
+            reference = wire("in", n, admission)
+            if n == 1:
+                late_ref = reference
+        control = dict(kind="run_end", run_id=RUN)
+        records["in", 4] = control
+        wire("in", 4, control)
+        outs = {}
+        for n, record_id in ((0, "late"), (1, "repeat")):
+            orig = records["in", 1 if n == 0 else 2]
+            member = dict(
+                record_id=record_id,
+                raw_sha256=historical.sha(historical.encoded(orig["raw"])),
+                context_sha256=historical.sha(historical.encoded(ctx)),
+                evidence_sha256="a" * 64,
+            )
+            diag = dict(
+                code="late_evidence",
+                member=member,
+                run_id=RUN,
+                source=source,
+                original_event_id="closed-event",
+                original_manifest_id="closed-manifest",
+            )
+            env = dict(
+                kind="preservation",
+                output_id="preservation-" + record_id,
+                worker_id=WORKER,
+                revision=7,
+                command_sha256="c" * 64,
+                bundle_sha256=BUNDLE,
+                document=dict(diagnostic=diag, run_id=RUN, source=source),
+            )
+            outs["out", n] = env
+            wire("out", n, env)
+        env = dict(
+            kind="receipt",
+            output_id="receipt-late",
+            worker_id=WORKER,
+            revision=8,
+            command_sha256="d" * 64,
+            bundle_sha256=BUNDLE,
+            document=dict(input=late_ref, record_id="late", action="record"),
+        )
+        outs["out", 2] = env
+        wire("out", 2, env)
+        catalog = project(
+            header, rows, dict(inputs=records, outputs=outs, commands={}, bundles={}), "9" * 64
+        )
+        self.publish(catalog)
+        self.assertEqual(self.server.events({})["items"], [])
+        page = self.server.inputs(dict(worker=WORKER, run=RUN))
+        by_offset = {r["members"][0]["reference"]["offset"]: r for r in page["items"]}
+        self.assertEqual(set(by_offset), {0, 1, 2, 3})
+        self.assertEqual(len({r["id"] for r in page["items"]}), 4)
+        self.assertNotIn("file:///private", json.dumps(page))
+        late = by_offset[1]
+        self.assertEqual(late["members"][0]["reference"], late_ref)
+        self.assertEqual(late["members"][0]["byte_range"], {"offset": 11, "length": 7})
+        self.assertEqual(late["source"], "reviewed/audit")
+        self.assertEqual(
+            {d["id"] for d in late["dispositions"]}, {"receipt-late", "preservation-late"}
+        )
+        proof = next(d for d in late["dispositions"] if d["kind"] == "preservation")
+        self.assertEqual(
+            (proof["code"], proof["original_event_id"], proof["reference"]["offset"]),
+            ("late_evidence", "closed-event", 0),
+        )
+        for n in (0, 2, 3):
+            self.assertEqual(by_offset[n]["dispositions"], [])
+        for r in page["items"]:
+            self.assertIsNone(r["event_id"])
+            self.assertIsNone(r["processing_id"])
+            self.assertIsNone(r["unit_id"])
+            self.assertEqual(r["outputs"], [])
+            with self.assertRaises(RequestError) as exc:
+                self.server.preview(
+                    dict(snapshot=catalog.digest, mode="historical", units=[r["id"]])
+                )
+            self.assertEqual(exc.exception.status, 409)
+        self.assertEqual(self.server.inputs(dict(outcome="unmatched"))["items"], [])
 
     def test_cursor_ignores_new_prefix_and_fails_closed_on_expiry_or_filter_change(self):
         page = self.server.events({"limit": "2"})

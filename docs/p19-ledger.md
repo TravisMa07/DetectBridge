@@ -46,6 +46,44 @@ cursor implementation with injected samples and prepared snapshots. It checked
 failed, stale and quiet intervals and filter restoration across a concurrent
 arrival. These controlled states supplement the live producer qualification.
 
+## Pinned OpenSearch reader
+
+A disposable ARM64 OpenSearch 3.9.0 node using the pinned image and TLS
+reproduced a 400 on the first PIT search at `4c246e1`: its field sort rejects
+an explicit format. Removing that option lets OpenSearch return its native
+numeric sort token. The corrected reader returned timestamps ending in
+.123456789Z and .123456787Z on consecutive pages, held a two-decision snapshot
+across an insert and returned all three decisions on a fresh query. It also
+returned three events in the selected interval and one event without a
+searchable timestamp. The dedicated role denied writes and foreign-index reads.
+These checks used synthetic indexed documents; the P13c producer-to-search
+workflow supplies separate writer evidence. Local sanitized summary SHA-256:
+`fb1c669663e436a2f7480c3ff48c450c315f3edc2c47c8c7324cfa81e9ff9d2f`.
+
+## Retained inputs and retirement
+
+With inputs-only discovery enabled, the native P16 browser/replay journey
+passed again on attempt `6acfd026627b48ad9a8c72b179764181`. Report SHA-256:
+`7b922ce8416ca25e2f53a8186dcd4daa9ff4a92b89637456d40c93a214feca71`. A separate catalog inspection of the retained P16
+prefix found one tagged decision and one further input with a recorded receipt
+and late-evidence disposition. The latter is inspectable in Replays and excluded
+from replay selection and decision counts.
+
+The [retirement exercise](p19-retention.md) used a disposable P14c2 archive.
+Chromium opened a synthetic P13c projection through the production search
+adapter, authenticated management API and PostgreSQL. The real managed reader
+witnessed offset 6, then verified its retirement at floor 7, sequence 1.
+A later occurrence of the same bytes at offset 7 remained independently
+retained. With the receipt snapshot withheld, the browser still displayed
+the original search projection and evidence digest. This exercise injected
+the OpenSearch response transport and used actual managed archive operations.
+A rejected collector refresh preserved the prior successful observation times.
+The five-stage Chromium run passed on macOS ARM64, attempt
+`dd1aa3dbc56041f49ddc875a8cda6e7b`. Its sanitized summary SHA-256 is
+`9c5c549ab3d60741ac03287108ba4c542c43c86dc0bfeed9babdabecb8da3fb8`.
+The management suite passed all 70 tests locally with PostgreSQL and Chromium
+enabled. The Linux gates qualify their own pinned environments.
+
 ## Reproduction
 
 The native journey uses an isolated PostgreSQL database, freshly provisioned

@@ -13,8 +13,9 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 
 import historical as history
@@ -122,6 +123,28 @@ class Catalog:
     objects: tuple
     heads: dict
     topics: dict
+    unresolved_inputs: dict = field(default_factory=dict)
+
+
+def public_member(record_id, evidence, reference):
+    member = dict(record_id=record_id, evidence_sha256=evidence["sha256"], reference=reference)
+    if "reference" in evidence:
+        obj = evidence["reference"]
+        member["object_sha256"] = obj["object_sha256"]
+        if "byte_range" in obj:
+            member["byte_range"] = obj["byte_range"]
+    return member
+
+
+def disposition(env, reference):
+    return dict(
+        kind=env["kind"],
+        id=env["output_id"],
+        reference=reference,
+        revision=env["revision"],
+        command_sha256=env["command_sha256"],
+        bundle_sha256=env["bundle_sha256"],
+    )
 
 
 def project(header, rows, graph, prefix):
@@ -131,18 +154,70 @@ def project(header, rows, graph, prefix):
     locations = {(r["topic"], r["offset"]): r for r in rows}
     physical = {key: wire_ref(row, cluster) for key, row in locations.items() if row["value"]}
     admissions = defaultdict(list)
+    member_locations = defaultdict(list)
     receipts = defaultdict(list)
+    dispositions = defaultdict(list)
+    represented = set()
     related = defaultdict(list)
     manifests = defaultdict(list)
     for coord, admitted in graph["inputs"].items():
         if "raw" in admitted:
             key = (inputs[coord[0]], admitted["context"]["run_id"], admitted["raw"]["record_id"])
             admissions[key].append(coord)
+            raw = admitted["raw"]
+            member_locations[
+                (
+                    *key,
+                    source_name(raw["source"]),
+                    executor.digest(raw),
+                    executor.digest(admitted["context"]),
+                    raw["evidence"]["sha256"],
+                )
+            ].append(coord)
     for coord, env in graph["outputs"].items():
         doc = env["document"]
         if env["kind"] == "receipt":
             ref = doc["input"]
             receipts[(ref["topic"], ref["offset"])].append((doc, env))
+            position = (ref["topic"], ref["offset"])
+            if ref == physical.get(position):
+                dispositions[position].append(
+                    (coord, dict(disposition(env, physical[coord]), action=doc["action"]))
+                )
+        elif env["kind"] == "quarantine":
+            ref = doc["input"]
+            position = (ref["topic"], ref["offset"])
+            if ref == physical.get(position):
+                dispositions[position].append(
+                    (coord, dict(disposition(env, physical[coord]), code=doc["category"]))
+                )
+        elif env["kind"] == "preservation":
+            diagnostic = doc["diagnostic"]
+            member = diagnostic["member"]
+            member_key = (
+                env["worker_id"],
+                doc["run_id"],
+                member["record_id"],
+                source_name(doc["source"]),
+                member["raw_sha256"],
+                member["context_sha256"],
+                member["evidence_sha256"],
+            )
+            positions = member_locations.get(member_key, [])
+            if (
+                len(positions) == 1
+                and doc["source"] == diagnostic["source"]
+                and doc["run_id"] == diagnostic["run_id"]
+            ):
+                link = disposition(env, physical[coord])
+                link.update(
+                    {
+                        k: diagnostic[k]
+                        for k in ("code", "original_manifest_id", "original_event_id")
+                        if k in diagnostic
+                    }
+                )
+                dispositions[positions[0]].append((coord, link))
         elif env["kind"] == "manifest":
             manifests[(env["worker_id"], doc["key"]["run_id"], doc["manifest_id"])].append(coord)
         elif env["kind"] in {"processing", "detection"}:
@@ -177,6 +252,8 @@ def project(header, rows, graph, prefix):
                 reference = physical[key]
                 if value["raw"]["evidence"] != member["evidence"]:
                     reasons.add("evidence_mismatch")
+                else:
+                    represented.add(key)
                 if not any(
                     receipt["input"] == reference
                     and receipt["record_id"] == record
@@ -188,14 +265,7 @@ def project(header, rows, graph, prefix):
                 wire_times[key[0]].append((key[1], locations[key]["timestamp"]))
             else:
                 reasons.add("ambiguous_input" if eligible else "input_unavailable")
-            evidence = member["evidence"]
-            entry = dict(record_id=record, evidence_sha256=evidence["sha256"], reference=reference)
-            if "reference" in evidence:
-                obj = evidence["reference"]
-                entry["object_sha256"] = obj["object_sha256"]
-                if "byte_range" in obj:
-                    entry["byte_range"] = obj["byte_range"]
-            members.append(entry)
+            members.append(public_member(record, member["evidence"], reference))
 
         output_coords = [coord, *related[decision]]
         kind = {
@@ -323,6 +393,42 @@ def project(header, rows, graph, prefix):
         size += len(history.encoded(row))
         check(size <= LIMIT, 413, "archive_projection_limit")
         items[uid] = (row, unit, wire_times)
+    unresolved = {}
+    for (worker, run, record), coords in admissions.items():
+        for coord in coords:
+            if coord in represented:
+                continue
+            raw = graph["inputs"][coord]["raw"]
+            ref = physical[coord]
+            uid = executor.digest(["retained-input", ref])
+            links = dispositions[coord]
+            wire_times = defaultdict(list)
+            wire_times[coord[0]].append((coord[1], locations[coord]["timestamp"]))
+            for where, _ in links:
+                wire_times[where[0]].append((where[1], locations[where]["timestamp"]))
+            row = dict(
+                id=uid,
+                unit_id=None,
+                event_id=None,
+                processing_id=None,
+                kind="retained input",
+                run=run,
+                worker=worker,
+                source=source_name(raw["source"]),
+                time=None,
+                first_observed=raw["first_observed"],
+                arrival_time=utc_millis(locations[coord]["timestamp"]),
+                counts={},
+                matches=[],
+                outputs=[],
+                policies=[],
+                members=[public_member(record, raw["evidence"], ref)],
+                dispositions=[link for _, link in links],
+                availability="ambiguous_input" if len(coords) > 1 else "decision_unavailable",
+            )
+            size += len(history.encoded(row))
+            check(size <= LIMIT, 413, "archive_projection_limit")
+            unresolved[uid] = (row, None, wire_times)
     return Catalog(
         prefix,
         manifest["common"]["deployment_id"],
@@ -337,6 +443,7 @@ def project(header, rows, graph, prefix):
                 *manifest["common"]["topics"].values(),
             ]
         },
+        unresolved,
     )
 
 
@@ -561,7 +668,8 @@ class ArchiveConsole:
         if start is not None and end is not None:
             check(0 < end - start <= 86400)
         found = []
-        for row, _, wires in cat.items.values():
+        entries = cat.items.values()
+        for row, _, wires in chain(entries, cat.unresolved_inputs.values() if inputs else ()):
             if any(
                 query[k] != row[col]
                 for k, col in (
@@ -575,7 +683,7 @@ class ArchiveConsole:
                 continue
             if "rule" in query and not any(m["id"] == query["rule"] for m in row["matches"]):
                 continue
-            if "outcome" in query and not row["counts"][query["outcome"]]:
+            if "outcome" in query and not row["counts"].get(query["outcome"]):
                 continue
             if topic and topic not in wires:
                 continue
@@ -627,7 +735,7 @@ class ArchiveConsole:
             window_start=start,
             window_end=end,
             archive_head=cat.heads.get(topic),
-            decisions=len(found),
+            decisions=sum(row["processing_id"] is not None for _, row in found),
         )
         return bounded(
             dict(snapshot=cat.digest, items=result, next_cursor=next_token, coverage=coverage)

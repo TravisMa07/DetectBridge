@@ -108,7 +108,15 @@ def replay_settings(path):
 
 
 def make_server(
-    store, credential, port, *, archive=None, replay_config=None, search=None, reviewed=None
+    store,
+    credential,
+    port,
+    *,
+    archive=None,
+    replay_config=None,
+    search=None,
+    reviewed=None,
+    retention=None,
 ):
     class Handler(BaseHTTPRequestHandler):
         server: HTTPServer
@@ -248,7 +256,10 @@ def make_server(
                     raise RequestError(503, profile + "_not_configured")
                 if path == "events":
                     return 200, reader.events(args)
-                return 200, reader.detail(unquote(path[7:]), args)
+                row = reader.detail(unquote(path[7:]), args)
+                if profile == "search" and retention is not None:
+                    row = retention.enrich(row)
+                return 200, row
             if path == "inputs":
                 if archive is None:
                     raise RequestError(503, "archive_not_configured")
@@ -349,6 +360,7 @@ def main():
     serve.add_argument("--replay-config", type=Path)
     serve.add_argument("--search-config", type=Path)
     serve.add_argument("--reviewed-catalog", type=Path)
+    serve.add_argument("--retention-receipts", type=Path)
     observer = commands.add_parser("observe")
     observer.add_argument("--runtime-root", required=True, type=Path)
     observer.add_argument("--once", action="store_true")
@@ -390,6 +402,11 @@ def main():
                 stack.callback(archive.close)
             search = Search(args.search_config) if args.search_config else None
             reviewed = ReviewedInputs(args.reviewed_catalog) if args.reviewed_catalog else None
+            retention = None
+            if args.retention_receipts:
+                from management_retention import RetentionReceipts
+
+                retention = RetentionReceipts(args.retention_receipts)
             server = stack.enter_context(
                 make_server(
                     store,
@@ -399,6 +416,7 @@ def main():
                     replay_config=config,
                     search=search,
                     reviewed=reviewed,
+                    retention=retention,
                 )
             )
             server.serve_forever()

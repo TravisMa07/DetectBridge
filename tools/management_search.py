@@ -91,7 +91,7 @@ def assembly(src):
 
 
 SORT = [
-    {"@timestamp": {"order": "desc", "format": "strict_date_optional_time_nanos"}},
+    {"@timestamp": {"order": "desc"}},
     {"processing_id": "asc"},
 ]
 

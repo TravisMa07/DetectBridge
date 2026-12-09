@@ -68,6 +68,27 @@ class Routes(LoopbackCase):
         status, result = self.request("GET", path, headers=headers)
         self.assertEqual((status, result["points"][0]["peak"]), (200, 6))
 
+    def test_retention_witness_only_enriches_selected_search_trace(self):
+        search, archive, receipts = Mock(), Mock(), Mock()
+        self.start(Mock(), search=search, archive=archive, retention=receipts)
+        event = "sha256:" + "b" * 64
+        endpoint = "/v1/console/events/sha256%3A" + "b" * 64
+        search.detail.return_value = {"id": event, "members": [{"record_id": "r"}]}
+        receipts.enrich.return_value = {"id": event, "retention_status": "unavailable"}
+        archive.detail.return_value = {"id": "verified-archive-id"}
+        headers = {"Authorization": "Bearer " + self.token}
+        self.assertEqual(
+            self.request("GET", endpoint + "?profile=search&snapshot=page", headers=headers),
+            (200, receipts.enrich.return_value),
+        )
+        search.detail.assert_called_once_with(event, {"profile": "search", "snapshot": "page"})
+        receipts.enrich.assert_called_once_with(search.detail.return_value)
+        self.assertEqual(
+            self.request("GET", endpoint + "?profile=archive&snapshot=other", headers=headers),
+            (200, archive.detail.return_value),
+        )
+        self.assertEqual(receipts.enrich.call_count, 1)
+
     def test_reviewed_catalog_cursor_survives_duplicate_names_and_refuses_drift(self):
         path = self.folder / "catalog"
         items = [dict(kind="suite", name="Authentication", digest=v * 64, revision=v) for v in "ab"]

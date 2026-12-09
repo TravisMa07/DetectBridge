@@ -13,6 +13,23 @@ import {
 import { References, type EventDetail, type Page, type Ref } from "./Events";
 import type { Job } from "./JobView";
 
+type InputEntry = Omit<EventDetail, "event_id" | "processing_id"> & {
+  event_id: string | null;
+  processing_id: string | null;
+  first_observed?: string;
+  dispositions?: {
+    id: string;
+    kind: "receipt" | "preservation" | "quarantine";
+    action?: string;
+    code?: string;
+    reference: Ref;
+    revision: number;
+    command_sha256: string;
+    bundle_sha256: string;
+    original_event_id?: string;
+    original_manifest_id?: string;
+  }[];
+};
 type ReplayResults = {
   run_id: string;
   mode: string;
@@ -207,8 +224,8 @@ function Selection({
   busy,
   page,
   onReload,
-}: Props & { page: Page<EventDetail>; onReload: () => void }) {
-  const [selected, setSelected] = useState<EventDetail[]>([]);
+}: Props & { page: Page<InputEntry>; onReload: () => void }) {
+  const [selected, setSelected] = useState<InputEntry[]>([]);
   const [mode, setMode] = useState<"historical" | "current">("historical");
   const [bundle, setBundle] = useState("");
   const [steps, setSteps] = useState<Step[]>([]);
@@ -244,7 +261,7 @@ function Selection({
     setError("");
     setPending(false);
   }
-  function choose(unit: EventDetail, checked: boolean) {
+  function choose(unit: InputEntry, checked: boolean) {
     invalidate();
     const next = checked
       ? [...selected, unit]
@@ -295,9 +312,9 @@ function Selection({
           <button onClick={onReload}>Refresh input catalog</button>
         </div>
         <p className="scope">
-          {page.coverage.status} · {page.items.length} units on this page
+          {page.coverage.status} · {page.items.length} entries on this page
         </p>
-        {page.items.length === 0 && <p>No retained units in this scope.</p>}
+        {page.items.length === 0 && <p>No retained inputs in this scope.</p>}
         {page.items.map((u, i) => {
           const chosen = selected.some((s) => s.unit_id === u.unit_id);
           const sameScope =
@@ -306,40 +323,62 @@ function Selection({
           return (
             <article key={u.id ?? i}>
               <label className="check">
-                <input
-                  type="checkbox"
-                  aria-label={"Select unit " + u.unit_id}
-                  checked={chosen}
-                  disabled={
-                    u.availability !== "verified" ||
-                    !u.unit_id ||
-                    (!chosen && (!sameScope || selected.length >= 128))
-                  }
-                  onChange={(e) => choose(u, e.target.checked)}
-                />
+                {u.unit_id && (
+                  <input
+                    type="checkbox"
+                    aria-label={"Select unit " + u.unit_id}
+                    checked={chosen}
+                    disabled={
+                      u.availability !== "verified" ||
+                      (!chosen && (!sameScope || selected.length >= 128))
+                    }
+                    onChange={(e) => choose(u, e.target.checked)}
+                  />
+                )}
                 <strong>
                   {u.kind ?? "Event"} · {u.source}
                 </strong>
               </label>
               <p className="scope">
                 Original run {u.run} · revision {u.revision ?? "unavailable"} ·{" "}
-                {u.availability}
+                {u.availability.replaceAll("_", " ")}
               </p>
               <details>
-                <summary>Inspect unit {short(u.unit_id ?? u.id)}</summary>
+                <summary>
+                  Inspect {u.unit_id ? "unit" : "original input"} {short(u.unit_id ?? u.id)}
+                </summary>
                 <Facts
                   values={{
                     Event: u.event_id,
+                    ...(u.first_observed ? { "First observed": u.first_observed } : {}),
                     Worker: u.worker,
                     "Original command": u.command_sha256,
                     "Original bundle": u.bundle_sha256,
                   }}
                 />
                 <References members={u.members ?? []} />
-                <RecordDetails
-                  title="Original output references"
-                  value={u.outputs ?? []}
-                />
+                {u.unit_id ? (
+                  <RecordDetails title="Original output references" value={u.outputs ?? []} />
+                ) : (
+                  <>
+                    <h3>Recorded disposition</h3>
+                    {u.dispositions?.length ? (
+                      u.dispositions.map((d) => (
+                        <RecordDetails
+                          key={d.reference.topic + "/" + d.reference.offset}
+                          title={[d.kind, d.code ?? d.action].filter(Boolean).join(" · ")}
+                          value={d}
+                        />
+                      ))
+                    ) : (
+                      <p>No disposition could be linked to this physical input.</p>
+                    )}
+                    <p>
+                      Replay requires a verified processing decision and complete
+                      original membership.
+                    </p>
+                  </>
+                )}
               </details>
             </article>
           );
@@ -570,11 +609,11 @@ export function Replays(props: Props) {
     cursor: params.get("input_cursor"),
     limit: 25,
   });
-  const page = useResource<Page<EventDetail>>(read, url, refresh);
+  const page = useResource<Page<InputEntry>>(read, url, refresh);
   // Keep the selection mounted across pages of the same immutable input catalog.
   const [last, setLast] = useState<{
     scope: string;
-    page: Page<EventDetail>;
+    page: Page<InputEntry>;
   } | null>(null);
   const scope = JSON.stringify([worker, run, event]);
   useEffect(() => {

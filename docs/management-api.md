@@ -230,6 +230,11 @@ uv run --locked python tools/management_api.py --dsn-file "$PRIVATE/database" \
   --reviewed-catalog "$PRIVATE/reviewed.json"
 ```
 
+For a P13c installation with a registered P14c2 managed archive, the optional
+`--retention-receipts` directory supplies occurrence-specific read and retirement
+observations. A tracked copy can retire in that archive while a different copy
+of the same record remains readable. See [original occurrence retention](p19-retention.md).
+
 The listener's replay configuration must match its worker. Use the same seven
 private paths and reader digest described under isolated archive replay. The
 listener builds a bounded projection of the verified archive in the background.
@@ -248,7 +253,10 @@ Optional readers can be omitted for deployments that use a subset of the views.
    available outputs. Choose the search profile for P13c projections. Its
    six counts can contain multiple outcomes on the same event. Original
    availability and signed worker attribution require archive evidence.
-3. Select retained inputs. Check the worker, original run and scope. Historical
+3. Open Replays to inspect retained inputs. An input without a verified decision
+   shows its physical reference and any linked receipt or disposition. Replay
+   selection requires a verified decision and complete original membership.
+   Check the worker, original run and scope of the selected inputs. Historical
    mode uses the recorded command of each unit. Current mode requires a
    compatible published policy and an explicit schedule. Review the preview
    before submitting. A changed archive prefix requires a fresh preview.

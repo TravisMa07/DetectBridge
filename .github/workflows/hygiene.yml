@@ -1319,6 +1319,26 @@
           "run": "uv run --locked python tools/dev.py maintenance\nuv run --locked python tools/archive_maintenance_verify.py"
         },
         {
+          "name": "Prepare operator console and Chromium for managed occurrence inspection",
+          "run": "export PATH=\"$PWD/.cache/node/bin:$PATH\"\nnode .cache/npm/node_modules/npm/bin/npm-cli.js run build -w detectbridge-admin\nnode node_modules/playwright/cli.js install --with-deps chromium"
+        },
+        {
+          "name": "Verify managed retirement receipts in the production console",
+          "id": "retention-console-qualification",
+          "run": "export PATH=\"$PWD/.cache/node/bin:$PATH\"\nbash tools/management_test_postgres.sh uv run --locked python tools/management_retention_verify.py --browser"
+        },
+        {
+          "name": "Retain sanitized browser retirement proof",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "p19-managed-retirement-browser",
+            "path": ".cache/p19-retention/*/summary.json",
+            "include-hidden-files": true,
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
+        },
+        {
           "name": "Retain synthetic maintenance summary",
           "if": "${{ failure() }}",
           "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
@@ -1735,7 +1755,7 @@
           "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
           "with": {
             "name": "management-console",
-            "path": ".cache/management-console-qualification/latest.json",
+            "path": ".cache/management-console-qualification/latest.json\n.cache/management-console-qualification/attempts/*/sources.json",
             "include-hidden-files": true,
             "if-no-files-found": "error",
             "retention-days": 7

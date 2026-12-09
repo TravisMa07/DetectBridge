@@ -516,6 +516,15 @@ def needs_current(paths):
 
 def needs_maintenance(paths):
     direct = {
+        "package.json",
+        "package-lock.json",
+        "tsconfig.base.json",
+        "tools/management_api.py",
+        "tools/management_search.py",
+        "tools/management_browser_verify.py",
+        "tools/management_qualification.py",
+        "tools/management_store.py",
+        "tools/management_test_postgres.sh",
         "tools/archive_profiles.py",
         "tools/replay.py",
         "tools/replay_time.py",
@@ -525,10 +534,15 @@ def needs_maintenance(paths):
         "tools/contract_identity.py",
     }
     prefixes = (
+        "deploy/management/",
+        "tools/management_sql/",
+        "packages/admin-ui/",
         "packages/archive-maintenance/",
         "catalog/datasets/",
         "tools/archive_maintenance",
         "tools/check_archive_maintenance",
+        "tools/management_retention",
+        "tools/tests/test_management_retention",
         "tools/managed_replay",
         "tools/p05_archive",
         "tools/tests/test_maintenance",

@@ -37,7 +37,11 @@ export type Member = {
     managed_id: string;
     archive_binding_sha256: string;
     observed_at: number;
-    retirement_sequence: number | null;
+    retirement_sequence: number;
+    retired_by_sequence: number | null;
+    retained_floor: number;
+    segment_sha256: string;
+    retirement_id: string | null;
   })[];
   object_sha256?: string;
   byte_range?: { offset: number; length: number };
@@ -60,6 +64,8 @@ export type EventRow = {
 export type EventDetail = EventRow & {
   unit_id?: string | null;
   plan_sha256?: string;
+  retention_status?: "unavailable";
+  retention_checked_at?: number;
   incarnation?: string;
   projection_input?: unknown;
   time_basis?: string;
@@ -198,6 +204,15 @@ export function References({ members }: { members: Member[] }) {
                     "Observed at (UTC)": utc(occurrence.observed_at),
                     Topic: occurrence.topic,
                     "Topic ID": occurrence.topic_id,
+                    "Kafka cluster": occurrence.cluster_id,
+                    "Retained floor": occurrence.retained_floor,
+                    "Segment SHA-256": occurrence.segment_sha256,
+                    ...(occurrence.retirement_id
+                      ? {
+                          "Retirement ID": occurrence.retirement_id,
+                          "Retired by sequence": occurrence.retired_by_sequence,
+                        }
+                      : {}),
                     Partition: occurrence.partition,
                     Offset: occurrence.offset,
                     "Wire SHA-256": occurrence.value_sha256,
@@ -233,6 +248,7 @@ function Detail({
 }) {
   const id = params.get("event");
   const profile = params.get("profile") ?? "archive";
+  const [refresh, setRefresh] = useState(0);
   const result = useResource<EventDetail>(
     read,
     id && snapshot
@@ -241,6 +257,7 @@ function Detail({
           snapshot,
         })
       : null,
+    refresh,
   );
   const d = result.data;
   const panel = useRef<HTMLElement>(null);
@@ -256,6 +273,7 @@ function Detail({
     >
       <div className="section-head">
         <h2>Processing trace</h2>
+        <button onClick={() => setRefresh((n) => n + 1)}>Refresh trace</button>
         <a href={link(params, "events", { event: null })}>Close trace</a>
       </div>
       <State request={result} />
@@ -274,6 +292,15 @@ function Detail({
             }}
           />
           <h3>Original evidence</h3>
+          {d.retention_status === "unavailable" && (
+            <p className="notice" role="status">
+              Managed archive receipts unavailable
+              {d.retention_checked_at != null
+                ? " · checked " + utc(d.retention_checked_at)
+                : ""}
+              .
+            </p>
+          )}
           {d.members?.length ? (
             <References members={d.members} />
           ) : (

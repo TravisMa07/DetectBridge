@@ -101,6 +101,93 @@ async function command(c) {
       );
       break;
     }
+    case "retention": {
+      const response = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.startsWith("/v1/console/events/"),
+      );
+      if (c.open_trace) {
+        await page.getByRole("link", { name: c.event, exact: true }).focus();
+        await page.keyboard.press("Enter");
+      } else await press("Refresh trace");
+      const res = await response,
+        data = await res.json();
+      assert.equal(res.status(), 200);
+      const panel = page.getByRole("complementary", {
+        name: "Processing trace",
+      });
+      for (const text of [c.record, c.evidence, "projection only"])
+        await panel.getByText(text, { exact: true }).waitFor();
+      const blocks = panel.locator(".retention");
+      const utc = (t) => new Date(t * 1000).toISOString().replace(".000Z", "Z");
+      if (!c.expected.length) {
+        assert.equal(data.retention_status, "unavailable");
+        assert.ok(Math.abs(Date.now() / 1000 - data.retention_checked_at) < 30);
+        await panel
+          .getByText(
+            "Managed archive receipts unavailable · checked " +
+              utc(data.retention_checked_at) +
+              ".",
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(await blocks.count(), 0);
+        return {
+          receipt_status: "unavailable",
+          read_at: data.retention_checked_at,
+        };
+      }
+      for (const expected of c.expected) {
+        const state =
+          expected.state === "retired"
+            ? "Retired from this archive"
+            : "Retained in this archive";
+        const block = blocks.filter({
+          has: page.getByText(state, { exact: true }),
+        });
+        await block
+          .getByText(utc(expected.observed_at), { exact: true })
+          .waitFor();
+        const fields = await block
+          .locator("dl div")
+          .evaluateAll((rows) =>
+            Object.fromEntries(
+              rows.map((r) => [
+                r.querySelector("dt").textContent,
+                r.querySelector("dd").textContent,
+              ]),
+            ),
+          );
+        const facts = {
+          "Managed archive": expected.managed_id,
+          "Archive binding": expected.archive_binding_sha256,
+          "Observed at (UTC)": utc(expected.observed_at),
+          "Kafka cluster": expected.cluster_id,
+          Topic: expected.topic,
+          "Topic ID": expected.topic_id,
+          Partition: expected.partition,
+          Offset: expected.offset,
+          "Wire SHA-256": expected.value_sha256,
+          "Segment SHA-256": expected.segment_sha256,
+          "Retained floor": expected.retained_floor,
+          "Retirement sequence": expected.retirement_sequence,
+        };
+        if (expected.state === "retired") {
+          facts["Retired by sequence"] = expected.retired_by_sequence;
+          facts["Retirement ID"] = expected.retirement_id;
+        }
+        for (const [k, v] of Object.entries(facts))
+          assert.equal(fields[k], String(v), k);
+      }
+      assert.equal(await blocks.count(), c.expected.length);
+      return {
+        receipt_status: "observed",
+        occurrences: c.expected.map(({ offset, state, observed_at }) => ({
+          offset,
+          state,
+          observed_at,
+        })),
+      };
+    }
     case "select": {
       const control = page.getByLabel(c.label, { exact: true });
       await control.selectOption(c.value);

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -72,6 +72,40 @@ class ReplayOracleTest(unittest.TestCase):
             self.assertEqual(observed["kind"], "tagged")
             self.assertNotIn("test-only-payload", str(report))
             self.assertTrue(list((root / "qualification-private-evidence").glob("*/*.json")))
+
+    def test_grouped_fixture_uses_one_ordered_batch_and_passes_receipts_to_oracle(self):
+        runtime = Mock()
+        qual = ArchiveQualification(Path("."), runtime, {}, None, Path("probe"))
+        qual.case_admissions = []
+        with patch("lifecycle_runtime_verify.Qualification.add_case") as register:
+            for case in phase_cases(3):
+                rows = case["admissions"]
+                sender = runtime.admit if len(rows) == 1 else runtime.admit_qualification_batch
+                receipts = [{"offset": offset} for offset in range(len(rows))]
+                sender.return_value = receipts
+                qual.add_case(case, "A")
+                sender.assert_called_once_with(case["worker_id"], rows)
+                self.assertIs(register.call_args.args[3], receipts)
+                self.assertEqual(qual.case_admissions[-1]["receipt_count"], len(rows))
+                runtime.reset_mock()
+            qual.add_case(case, "A", receipts=receipts)
+            self.assertEqual(runtime.mock_calls, [])
+
+    def test_uncertain_audit_batch_does_not_register_or_resend(self):
+        runtime = Mock()
+        qual = ArchiveQualification(Path("."), runtime, {}, None, Path("probe"))
+        qual.case_admissions = []
+        case = next(c for c in phase_cases(3) if len(c["admissions"]) == 6)
+        runtime.admit_qualification_batch.side_effect = OSError("uncertain")
+        with patch("lifecycle_runtime_verify.Qualification.add_case") as register:
+            with self.assertRaises(OSError):
+                qual.add_case(case, "A")
+            register.assert_not_called()
+        runtime.admit.assert_not_called()
+        runtime.admit_qualification_batch.assert_called_once_with(
+            case["worker_id"], case["admissions"]
+        )
+        self.assertEqual(qual.case_admissions, [])
 
     def verify(self, tagged, detection):
         result = dict(

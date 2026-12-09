@@ -396,6 +396,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P19 — Operations, detections and replay UI
 
+[Operator console design](p19-design.md) and [browser expectations](p19-expectations.md).
+
 - Depends on: P18.
 - Deliver: pipeline health, evidence/detection inspection, quality gaps and replay.
 - Resolve: query boundaries, pagination, retention indicators and metric displays.

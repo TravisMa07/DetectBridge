@@ -427,3 +427,9 @@ were frozen at `1b6df0b`. The [operator guide](management-api.md#run-the-rule-ad
 describes the loopback browser and worker configuration.
 The [qualification ledger](p18-ledger.md) records the tested implementation,
 signed commands, browser evidence and open gates.
+
+## P19 operator console
+
+Started on P18 main at `49d6e5e`. The [design](p19-design.md) records producer
+boundaries and bounded queries. The [browser expectations](p19-expectations.md)
+precede implementation. No P19 browser or worker qualification has run.

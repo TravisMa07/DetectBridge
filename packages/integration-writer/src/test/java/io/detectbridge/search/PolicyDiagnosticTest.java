@@ -21,6 +21,7 @@ class PolicyDiagnosticTest {
     final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
     String failAt = "", actual = "1", shape = "value";
     RuntimeException error = new IllegalStateException("private-secret-sentinel");
+    final Queue<String> observations = new ArrayDeque<>();
     boolean closeFails;
     boolean timeout;
     KafkaFuture<Void> altered() {
@@ -48,7 +49,7 @@ class PolicyDiagnosticTest {
             assertEquals(List.of(RESOURCE), a[0]);
             var configs = new HashMap<ConfigResource, Config>();
             if (!shape.equals("missing_resource")) configs.put(RESOURCE, new Config(
-                shape.equals("missing_entry") ? List.of() : List.of(new ConfigEntry("max.message.bytes", actual))));
+                shape.equals("missing_entry") ? List.of() : List.of(new ConfigEntry("max.message.bytes", observations.isEmpty() ? actual : observations.remove()))));
             return new DescribeConfigsResult(Map.of()) {
               @Override public KafkaFuture<Map<ConfigResource, Config>> all() {
                 if (failAt.equals("describe_wait")) {
@@ -82,6 +83,16 @@ class PolicyDiagnosticTest {
       assertEquals("completed", h.trace.phase); assertEquals("closed", h.trace.close);
       assertEquals("acknowledged", h.trace.alter); assertEquals("received", h.trace.readback);
       assertEquals(true, h.trace.matches); assertEquals("none", h.trace.failure); h.safe();
+    }
+  }
+  @Test void acknowledgedChangeCanAppearOnLaterReadInEitherDirection() throws Exception {
+    for (String intent : List.of("block", "healthy")) {
+      var h = new Harness();
+      h.actual = intent.equals("block") ? "1" : "2097152";
+      h.observations.add(intent.equals("block") ? "2097152" : "1");
+      h.run(intent);
+      assertEquals(List.of("create", "alter", "describe", "describe", "close"), h.calls);
+      assertEquals(true, h.trace.matches);
     }
   }
   @Test void invalidIntentHasNoAdminEffect() {

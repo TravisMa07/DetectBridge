@@ -473,27 +473,33 @@ public final class Main {
           trace.phase = "alter_wait";
           alteration.all().get(15, TimeUnit.SECONDS);
           trace.alter = "acknowledged";
-          trace.phase = "describe_submit";
-          var description = admin.describeConfigs(List.of(resource));
-          trace.readback = "submitted";
-          trace.phase = "describe_wait";
-          var configs = description.all().get(15, TimeUnit.SECONDS);
-          trace.readback = "received";
-          trace.phase = "readback_compare";
-          var config = configs.get(resource);
-          trace.observed = config == null ? "missing_resource" : "missing_entry";
-          var entry = config.get("max.message.bytes");
-          trace.observed = entry == null ? "missing_entry" : "null_value";
-          var actual = entry.value();
-          if (actual != null) {
-            trace.observed = actual.equals("1") ? "block"
-                : actual.equals(Broker.TOPIC_CONFIG.get("max.message.bytes")) ? "healthy" : "other";
-            trace.matches = actual.equals(value);
-          }
-          // Keep the original null dereference and exact own mismatch exception.
-          if (!actual.equals(value)) {
-            trace.known = "fault_readback";
-            throw new IllegalStateException("fault_readback");
+          long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+          while (true) {
+            trace.phase = "describe_submit";
+            var description = admin.describeConfigs(List.of(resource));
+            trace.readback = "submitted";
+            trace.phase = "describe_wait";
+            var configs = description.all().get(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            trace.readback = "received";
+            trace.phase = "readback_compare";
+            var config = configs.get(resource);
+            trace.observed = config == null ? "missing_resource" : "missing_entry";
+            var entry = config.get("max.message.bytes");
+            trace.observed = entry == null ? "missing_entry" : "null_value";
+            var actual = entry.value();
+            if (actual != null) {
+              trace.observed = actual.equals("1") ? "block"
+                  : actual.equals(Broker.TOPIC_CONFIG.get("max.message.bytes")) ? "healthy" : "other";
+              trace.matches = actual.equals(value);
+            }
+            if (actual.equals(value)) break;
+            // After the controller ACK, a broker can still describe the previous policy.
+            // Repeat only this read and only for the other known policy.
+            if (trace.observed.equals("other") || deadline - System.nanoTime() <= TimeUnit.MILLISECONDS.toNanos(100)) {
+              trace.known = "fault_readback";
+              throw new IllegalStateException("fault_readback");
+            }
+            TimeUnit.MILLISECONDS.sleep(100);
           }
           output.println("{\"status\":\"configured\"}");
         } catch (Exception ex) {

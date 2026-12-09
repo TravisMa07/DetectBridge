@@ -341,7 +341,7 @@ Historical CI-01 snapshot (superseded by integration status above):
   The [P15b2 design](p15b2-design.md) owns the lifecycle archive and replay boundary.
   The [P15b2 qualification ledger](p15b2-ledger.md) records passing ARM64 and
   native AMD64 public synthetic archive and replay runs. The [P15 acceptance
-  map](p15-acceptance.md) is ready for owner reconciliation before P16 implementation.
+  map](p15-acceptance.md) records owner acceptance on December 8, 2026. Issue #15 and its card are Done.
 - Depends on: P10, P13, P14.
 - Deliver: immutable bundles, staging, worker acknowledgments, convergence state,
   rollback and version attribution. No exposed unauthenticated management endpoint.
@@ -351,6 +351,8 @@ Historical CI-01 snapshot (superseded by integration status above):
   prior valid state; joining/restarting workers converge; rollback is tested.
 
 ### P16 — Failure and preservation qualification
+
+- In progress. The [P16 handoff](p15-closeout-p16-handoff.md) records the acceptance boundary and fault matrix.
 
 - Depends on: P14, P15.
 - Deliver: recovery scenarios, backpressure, late-evidence association,

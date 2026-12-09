@@ -100,6 +100,10 @@ def deployment_manifest(root, archive_id, objects):
             if kind == "broker":
                 require(not broker, "broker_reinitialization")
                 broker = dict(value)
+            elif kind == "preservation":
+                from lifecycle_preservation import validate
+
+                validate(value)
             elif kind == "broker_topics":
                 require(broker and not broker["topics"], "broker_topics")
                 broker["topics"] = value["topics"]

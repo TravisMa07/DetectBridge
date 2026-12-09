@@ -396,6 +396,48 @@ class ControllerTests(unittest.TestCase):
             control.worker_binding({**config, "worker_id": str(uuid.uuid4())}),
         )
 
+    def test_registered_unavailable_archive_stops_input_before_first_send(self):
+        self.publish()
+        original_load = self.runtime._load
+
+        def registered():
+            original_load()
+            self.runtime.state["preservation"] = dict(
+                version="preservation/1",
+                archive=str(self.folder / "missing"),
+                binding="0" * 64,
+                input_slots=4,
+                total_slots=128,
+                archive_cap=2**31,
+            )
+
+        before = len(self.sent)
+        with patch.object(self.runtime, "_load", side_effect=registered):
+            for admission in (self.runtime.admit, self.runtime.admit_qualification_batch):
+                with self.assertRaises((ValueError, OSError)):
+                    admission(WORKER, self.batch_rows(1))
+        self.assertEqual(len(self.sent), before)
+
+    def test_profile_survives_reload_and_cannot_be_repointed(self):
+        profile_args = (self.folder / "archive", 4, 8)
+        with (
+            patch(
+                "lifecycle_preservation.archive_view",
+                return_value=({}, {"binding_sha256": "f" * 64}),
+            ),
+            patch("lifecycle_preservation.observe", return_value={}),
+        ):
+            profile = self.runtime.register_preservation(*profile_args)
+            sequence = self.runtime.state["sequence"]
+            self.assertEqual(self.runtime.register_preservation(*profile_args), profile)
+            self.assertEqual(self.runtime.state["sequence"], sequence)
+            with self.assertRaisesRegex(ValueError, "registration_changed"):
+                self.runtime.register_preservation(self.folder / "new", 4, 8)
+        self.runtime._load()
+        self.assertEqual(self.runtime.state["preservation"], profile)
+        with self.assertRaisesRegex(ValueError, "preservation_raw_helper"):
+            self.runtime.tool("send")
+
     def test_partial_bundle_member_publication_resumes_exact_bytes(self):
         proposal = self.proposal()
 

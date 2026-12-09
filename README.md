@@ -85,9 +85,8 @@ authorized regular merge #57 as `f44403e`; actual merged-main push run 444728640
 before production code. [P15b1 worker activation](docs/worker-activation.md) is
 implemented with all fourteen bounded synthetic ARM64 runtime scenarios passed;
 [merged-main qualification](docs/p15b1-ledger.md) passed on 3fe77bb. P15b2 adds [lifecycle archive storage](docs/p15b2-storage.md) and
-[isolated replay](docs/p15b2-replay.md). The [acceptance map](docs/p15-acceptance.md)
-tracks qualification and owner disposition;
-P15 and P16 are not complete.
+[isolated replay](docs/p15b2-replay.md). The owner accepted [bounded P15](docs/p15-acceptance.md) on December 8, 2026.
+[P16 failure and preservation qualification](docs/p15-closeout-p16-handoff.md) is in progress.
 Management API and UI remain future work.
 P06 provides local Kafka/Flink infrastructure and optional authenticated OpenSearch.
 Repository hygiene tooling and

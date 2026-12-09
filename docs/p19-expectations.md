@@ -23,3 +23,23 @@ Semantic origins are the [lifecycle expectations](../contracts/lifecycle-runtime
 The [P16 preservation exercise](../tools/lifecycle_preservation_verify.py)
 provides the pause, append and recovery procedure. Full browser qualification,
 owner acceptance, merge authorization and merged-main CI remain open.
+
+## Owner review — log inspection
+
+On December 9 the owner requested an investigation view that opens on readable
+logs and keeps hashes inside expandable technical details. For the retained
+P16 audit example, five verified source records feed one assembled event.
+Expect one match and one inapplicable rule. Select each original to inspect
+its own bytes, preserving record order and the separation from normalized
+fields. A separate late record has its own disposition. It must never appear
+as an assembly member. A missing source or failed digest verification must
+keep the reference visible and withhold the bytes. Render source text as inert
+content, including angle brackets and newlines. A bounded preview must declare
+its length and truncation. Binary data needs an explicitly labeled rendering.
+
+For the P13c search profile, show the producer's indexed event, host, user and
+process fields where available. The projection omits source payloads. Label
+its data accordingly and preserve the separation between deployments. Opening
+a timeline, reading an event, inspecting a replay or choosing a reviewed plan
+should not require reading a content hash. Retain full identities on demand
+and preserve the exact selected digest for every operation.

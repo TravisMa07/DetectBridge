@@ -416,3 +416,6 @@ owners implemented their operation adapters and actual runtime qualifications.
 The storage owner implemented schema 3 and fair redispatch. Integration owns
 the authenticated routes, worker configuration, CI and qualification harness.
 The independent reviewer inspected authorization, retries and authority boundaries.
+
+The [P17b ledger](p17b-ledger.md) attributes runtime and repository checks and
+records the owner and integration gates.

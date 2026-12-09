@@ -13,6 +13,14 @@ const press = async (name) => {
   await button(name).focus();
   await page.keyboard.press("Enter");
 };
+async function reveal(locator) {
+  await locator.first().waitFor({ state: "attached" });
+  const closed = locator.first().locator("xpath=ancestor::details[not(@open)]");
+  while (await closed.count()) {
+    await closed.first().locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+  }
+}
 let submittedKey;
 async function command(c) {
   switch (c.op) {
@@ -25,12 +33,17 @@ async function command(c) {
       await button("Disconnect").waitFor();
       break;
     case "input":
+      await reveal(page.getByLabel(c.label, { exact: true }));
       await page.getByLabel(c.label, { exact: true }).fill(c.value);
       break;
-    case "link":
-      await page.getByRole("link", { name: c.label, exact: true }).focus();
+    case "link": {
+      const target = /^sha256:[a-f0-9]{64}$/.test(c.label)
+        ? page.locator('tr[data-event="' + c.label + '"] a').first()
+        : page.getByRole("link", { name: c.label, exact: true });
+      await target.focus();
       await page.keyboard.press("Enter");
       break;
+    }
     case "back":
       await page.goBack();
       break;
@@ -51,7 +64,7 @@ async function command(c) {
         items.map((tr) => ({
           id: tr.dataset.occurrence,
           run: tr.dataset.run,
-          event: tr.querySelector("a").getAttribute("aria-label"),
+          event: tr.dataset.event,
         })),
       );
       return {
@@ -101,13 +114,34 @@ async function command(c) {
       );
       break;
     }
+    case "undecided": {
+      const trace = page.getByRole("complementary", {
+        name: "Processing trace",
+      });
+      const original = trace.locator("pre[data-original]");
+      await original.waitFor();
+      assert.equal(await original.textContent(), c.expected);
+      await trace.getByText("Recorded dispositions", { exact: true }).waitFor();
+      assert.match(await trace.innerText(), /preservation.*late.evidence/);
+      assert(!/[0-9a-f]{64}/.test(await page.locator("body").innerText()));
+      assert.equal(
+        await trace.getByText("Rule evaluation", { exact: true }).count(),
+        0,
+      );
+      assert.equal(
+        await trace
+          .getByRole("link", { name: "Select retained inputs" })
+          .count(),
+        0,
+      );
+      break;
+    }
     case "retention": {
       const response = page.waitForResponse((r) =>
         new URL(r.url()).pathname.startsWith("/v1/console/events/"),
       );
       if (c.open_trace) {
-        await page.getByRole("link", { name: c.event, exact: true }).focus();
-        await page.keyboard.press("Enter");
+        await command({ op: "link", label: c.event });
       } else await press("Refresh trace");
       const res = await response,
         data = await res.json();
@@ -115,8 +149,15 @@ async function command(c) {
       const panel = page.getByRole("complementary", {
         name: "Processing trace",
       });
-      for (const text of [c.record, c.evidence, "projection only"])
-        await panel.getByText(text, { exact: true }).waitFor();
+      for (const text of [c.record, c.evidence, "projection only"]) {
+        const item = panel.getByText(text, { exact: true }).first();
+        if (c.open_trace && text === c.record) {
+          await item.waitFor({ state: "attached" });
+          assert.equal(await item.isVisible(), false);
+        }
+        await reveal(item);
+        await item.waitFor();
+      }
       const blocks = panel.locator(".retention");
       const utc = (t) => new Date(t * 1000).toISOString().replace(".000Z", "Z");
       if (!c.expected.length) {
@@ -144,6 +185,9 @@ async function command(c) {
         const block = blocks.filter({
           has: page.getByText(state, { exact: true }),
         });
+        await reveal(
+          block.getByText(utc(expected.observed_at), { exact: true }),
+        );
         await block
           .getByText(utc(expected.observed_at), { exact: true })
           .waitFor();
@@ -190,6 +234,7 @@ async function command(c) {
     }
     case "select": {
       const control = page.getByLabel(c.label, { exact: true });
+      await reveal(control);
       await control.selectOption(c.value);
       return await control.locator("option:checked").textContent();
     }
@@ -205,10 +250,12 @@ async function command(c) {
       submittedKey = await received.request().headerValue("idempotency-key");
       const job = await received.json();
       assert.ok(job.id);
-      await page.getByText(job.id, { exact: true }).waitFor();
+      await reveal(page.getByText(job.id, { exact: true }));
+      await page.getByText(job.id, { exact: true }).first().waitFor();
       return job.id;
     }
     case "text":
+      await reveal(page.getByText(c.text, { exact: c.exact ?? false }));
       await page
         .getByText(c.text, { exact: c.exact ?? false })
         .first()

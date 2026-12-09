@@ -35,6 +35,7 @@ type Progress = {
   }[];
 };
 export type Job = {
+  sequence: number;
   id: string;
   operation: string;
   state: string;
@@ -57,7 +58,10 @@ export function JobView({ job }: { job: Job }) {
         {job.operation} ·{" "}
         <strong>{progress?.state ?? result?.state ?? job.state}</strong>
       </p>
-      <code>{job.id}</code>
+      <details>
+        <summary>Job identifier</summary>
+        <code>{job.id}</code>
+      </details>
       {job.state === "queued" && (
         <p>
           Waiting for a configured worker. This job can be recovered after
@@ -73,31 +77,20 @@ export function JobView({ job }: { job: Job }) {
       {result?.sources && (
         <dl>
           <dt>Compatible sources</dt>
-          <dd>{result.sources.join(", ")}</dd>
+          <dd>{result.sources.length}</dd>
           <dt>Mappings</dt>
-          <dd>{result.mappings?.join(", ")}</dd>
-          <dt>Immutable candidate</dt>
-          <dd>{result.bundle_sha256}</dd>
+          <dd>{result.mappings?.length ?? 0}</dd>
         </dl>
       )}
       {result?.command && (
         <dl>
           <dt>Prepared action</dt>
           <dd>{result.command.action}</dd>
-          <dt>Target bundle</dt>
-          <dd>{result.bundle_sha256}</dd>
-          <dt>Deployment</dt>
-          <dd>{result.command.deployment_id}</dd>
+
           <dt>Expected signed revision</dt>
           <dd>{result.head?.expected_revision}</dd>
-          <dt>Participating incarnations</dt>
-          <dd>
-            {result.command.participants.map((p) => (
-              <div key={p.worker_id}>
-                {p.worker_id} / {p.incarnation}
-              </div>
-            ))}
-          </dd>
+          <dt>Participating workers</dt>
+          <dd>{result.command.participants.length}</dd>
         </dl>
       )}
       {result?.flags && (
@@ -113,13 +106,17 @@ export function JobView({ job }: { job: Job }) {
       {result?.report && (
         <>
           <h3>Sample report · {result.report.passed ? "Passed" : "Failed"}</h3>
-          <ul>
-            {result.report.cases.map((c) => (
-              <li key={c.id}>
-                {c.id} · {c.category}
-              </li>
-            ))}
-          </ul>
+          <p>{result.report.cases.length} sample cases</p>
+          <details>
+            <summary>Sample case identifiers and outcomes</summary>
+            <ul>
+              {result.report.cases.map((c) => (
+                <li key={c.id}>
+                  {c.id} · {c.category}
+                </li>
+              ))}
+            </ul>
+          </details>
         </>
       )}
       {replay && (
@@ -131,14 +128,11 @@ export function JobView({ job }: { job: Job }) {
       )}
       {progress && (
         <>
-          <p>
-            Revision {progress.revision} ·{" "}
-            <code>{progress.command_sha256}</code>
-          </p>
+          <p>Revision {progress.revision}</p>
           <ul>
-            {progress.participants.map((p) => (
+            {progress.participants.map((p, index) => (
               <li key={p.worker_id}>
-                {p.worker_id} / {p.incarnation} ·{" "}
+                Worker {index + 1} ·{" "}
                 {p.rejected
                   ? "Rejected"
                   : p.durable
@@ -147,6 +141,17 @@ export function JobView({ job }: { job: Job }) {
               </li>
             ))}
           </ul>
+          <details>
+            <summary>Command and worker identifiers</summary>
+            <p>
+              Command · <code>{progress.command_sha256}</code>
+            </p>
+            {progress.participants.map((p, index) => (
+              <p key={p.worker_id}>
+                Worker {index + 1} · {p.worker_id} / {p.incarnation}
+              </p>
+            ))}
+          </details>
         </>
       )}
       {result && (

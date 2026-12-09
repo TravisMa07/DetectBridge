@@ -10,6 +10,7 @@ import time
 from urllib.parse import unquote
 
 from management_api import RequestError, object_fields, secret, source_name
+from management_log_fields import SEARCH_FIELDS, normalized_fields
 
 INDEX = "detectbridge-tagged-events-v1"
 OUTCOMES = {
@@ -20,7 +21,7 @@ OUTCOMES = {
     "configuration_blocked",
     "evaluation_error",
 }
-SUMMARY = [
+SUMMARY = SEARCH_FIELDS + [
     "event_id",
     "processing_id",
     "run_id",
@@ -149,6 +150,7 @@ def summary(hit):
         source=source_name(source["source"]),
         time=source["original_timestamp"],
         arrival_time=None,
+        normalized=normalized_fields(source),
         counts=source["counts"],
         matches=source["matches"],
         revision=None,

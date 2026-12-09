@@ -608,7 +608,7 @@ def qualify(recorded=False, windows_directory=None, audit_directory=None, auth_d
                 return late_run, negative
 
             console_evidence = qualify_console(
-                writer, runs, oracle, time_event, add_late, skip_event, skipped_windows
+                writer, runs, oracle, time_event, add_late, skip_event, skipped_windows, documents
             )
             stage("duplicates_semantic_conflict_and_failure_acknowledgement")
             selected = next((k, w, d) for k, w, d in output if k == "detection")

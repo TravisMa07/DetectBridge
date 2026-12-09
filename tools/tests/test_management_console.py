@@ -1,8 +1,14 @@
 """Independent offset, retention, paging and authorization checks for the console."""
 
+import http.client
 import json
+import os
+import socket
+import subprocess
+import sys
 import time
-from unittest import TestCase
+from pathlib import Path
+from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from management_api import RequestError, source_name
@@ -106,6 +112,57 @@ class Routes(LoopbackCase):
         self.assertEqual(error.exception.status, 410)
 
 
+class ConsoleCommand(LoopbackCase):
+    @skipUnless(os.getenv("DETECTBRIDGE_TEST_PG_DSN_FILE"), "requires isolated PostgreSQL")
+    def test_cli_preserves_reader_error_code(self):
+        reviewed = self.folder / "reviewed"
+        reviewed.touch(mode=0o600)
+        reviewed.write_text("[]")
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            port = reservation.getsockname()[1]
+        server = subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "management_api.py"),
+                "--dsn-file",
+                os.environ["DETECTBRIDGE_TEST_PG_DSN_FILE"],
+                "serve",
+                "--credential-file",
+                str(self.credential),
+                "--port",
+                str(port),
+                "--reviewed-catalog",
+                str(reviewed),
+            ]
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while True:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                try:
+                    conn.request(
+                        "GET",
+                        "/v1/console/reviewed-inputs?kind=invalid",
+                        headers={"Authorization": "Bearer " + self.token},
+                    )
+                    response = conn.getresponse()
+                    self.assertEqual(
+                        (response.status, json.load(response)),
+                        (400, {"error": {"code": "invalid_page"}}),
+                    )
+                    break
+                except ConnectionRefusedError:
+                    if time.monotonic() > deadline or server.poll() is not None:
+                        raise
+                    time.sleep(0.05)
+                finally:
+                    conn.close()
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+
 class SearchPaging(TestCase):
     def test_source_components_and_private_object_locators(self):
         original = dict(namespace="ns/group", instance="host%2Fname")
@@ -149,6 +206,8 @@ class SearchPaging(TestCase):
                     run_id="r",
                     source=dict(namespace="s", instance="i"),
                     original_timestamp="1970-01-01T00:00:01Z",
+                    event={"action": "process-start", "id": doc_id},
+                    process={"name": "whoami", "parent": {"pid": 5}, "unknown": "secret"},
                     counts={"unmatched": 1},
                     matches=[],
                     versions={"bundle_sha256": "a" * 64},
@@ -165,6 +224,13 @@ class SearchPaging(TestCase):
         self.enterContext(patch.object(search, "request", request))
         query = dict(limit="2", source="s/i", start="1", end="100", outcome="unmatched")
         first = search.events(query)
+        self.assertEqual(
+            first["items"][0]["normalized"],
+            {
+                "event": {"action": "process-start"},
+                "process": {"name": "whoami", "parent": {"pid": 5}},
+            },
+        )
         cursor = first["next_cursor"]
         self.assertEqual([x["id"] for x in first["items"]], ["A", "B"])
         with self.assertRaises(RequestError) as error:

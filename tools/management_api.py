@@ -260,6 +260,11 @@ def make_server(
                 if profile == "search" and retention is not None:
                     row = retention.enrich(row)
                 return 200, row
+            match = re.fullmatch(r"originals/([0-9a-f]{64})", path)
+            if match:
+                if archive is None:
+                    raise RequestError(503, "archive_not_configured")
+                return 200, archive.original(match[1], args)
             if path == "inputs":
                 if archive is None:
                     raise RequestError(503, "archive_not_configured")
@@ -475,6 +480,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Reader modules import RequestError from management_api even on direct CLI startup.
+    sys.modules["management_api"] = sys.modules[__name__]
     try:
         main()
     except Exception:

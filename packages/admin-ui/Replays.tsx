@@ -5,7 +5,6 @@ import {
   link,
   message,
   RecordDetails,
-  short,
   State,
   useResource,
   type Connection,
@@ -13,7 +12,7 @@ import {
 import { References, type EventDetail, type Page, type Ref } from "./Events";
 import type { Job } from "./JobView";
 
-type InputEntry = Omit<EventDetail, "event_id" | "processing_id"> & {
+type InputEntry = Omit<EventDetail, "event_id" | "processing_id" | "dispositions"> & {
   event_id: string | null;
   processing_id: string | null;
   first_observed?: string;
@@ -131,15 +130,9 @@ export function ReplayResultsView({
         <>
           <Facts
             values={{
-              "Replay run": data.run_id,
               State: data.state,
-              "Original run": data.original_run_id,
-              Worker: data.worker_id,
               Policy: data.mode,
               "Evidence status": data.evidence_status.replaceAll("_", " "),
-              "Selected bundle": data.bundle_sha256 ?? "Per original decision",
-              "Request SHA-256": data.request_sha256,
-              "Verified archive prefix": data.archive_prefix_sha256,
               Committed:
                 data.committed_units +
                 " of " +
@@ -147,6 +140,20 @@ export function ReplayResultsView({
                 (data.mode === "current" ? " schedule steps" : " units"),
             }}
           />
+          <details>
+            <summary>Replay identifiers</summary>
+            <Facts
+              values={{
+                "Replay run": data.run_id,
+                "Original run": data.original_run_id,
+                Worker: data.worker_id,
+                "Selected bundle":
+                  data.bundle_sha256 ?? "Per original decision",
+                "Request SHA-256": data.request_sha256,
+                "Verified archive prefix": data.archive_prefix_sha256,
+              }}
+            />
+          </details>
           {data.error && (
             <p className="notice">{data.error.replaceAll("_", " ")}</p>
           )}
@@ -160,7 +167,10 @@ export function ReplayResultsView({
                   ? " · " + item.step.action + " at " + item.step.at_ms + " ms"
                   : ""}
               </h3>
-              <Facts values={{ "Result SHA-256": item.result_sha256 }} />
+              <details>
+                <summary>Result digest</summary>
+                <code>{item.result_sha256}</code>
+              </details>
               {item.inputs?.length > 0 && (
                 <RecordDetails
                   title="Retained input references"
@@ -176,13 +186,20 @@ export function ReplayResultsView({
               <ul>
                 {item.outputs.map((o, i) => (
                   <li key={i}>
-                    <strong>{o.kind}</strong> · <code>{o.id}</code>
-                    {o.event_id && <p>Event {o.event_id}</p>}
-                    {o.rule_id && (
-                      <p>
-                        Rule {o.rule_id} · {o.rule_revision}
-                      </p>
-                    )}
+                    <strong>{o.kind}</strong>
+                    <details>
+                      <summary>Output identifiers</summary>
+                      <Facts
+                        values={{
+                          Output: o.id,
+                          ...(o.event_id && { Event: o.event_id }),
+                          ...(o.rule_id && {
+                            Rule: o.rule_id,
+                            Revision: o.rule_revision,
+                          }),
+                        }}
+                      />
+                    </details>
                     {o.counts && (
                       <p>
                         {Object.entries(o.counts)
@@ -326,7 +343,8 @@ function Selection({
                 {u.unit_id && (
                   <input
                     type="checkbox"
-                    aria-label={"Select unit " + u.unit_id}
+                    value={u.unit_id}
+                    aria-label={`Select ${u.source} unit ${i + 1}`}
                     checked={chosen}
                     disabled={
                       u.availability !== "verified" ||
@@ -336,21 +354,32 @@ function Selection({
                   />
                 )}
                 <strong>
-                  {u.kind ?? "Event"} · {u.source}
+                  {u.source} · {u.kind ?? "Event"}
                 </strong>
               </label>
               <p className="scope">
-                Original run {u.run} · revision {u.revision ?? "unavailable"} ·{" "}
+                {(u.time ?? u.first_observed) && (
+                  <>{u.time ?? u.first_observed} · </>
+                )}
+                Revision {u.revision ?? "unavailable"} ·{" "}
                 {u.availability.replaceAll("_", " ")}
+                {u.members?.length
+                  ? ` · ${u.members.length} input ${u.members.length === 1 ? "record" : "records"}`
+                  : ""}
               </p>
               <details>
                 <summary>
-                  Inspect {u.unit_id ? "unit" : "original input"} {short(u.unit_id ?? u.id)}
+                  Inspect {u.unit_id ? "unit" : "original input"} details
                 </summary>
                 <Facts
                   values={{
+                    "Original run": u.run,
+                    "Unit ID": u.unit_id,
+                    "Input ID": u.id,
                     Event: u.event_id,
-                    ...(u.first_observed ? { "First observed": u.first_observed } : {}),
+                    ...(u.first_observed
+                      ? { "First observed": u.first_observed }
+                      : {}),
                     Worker: u.worker,
                     "Original command": u.command_sha256,
                     "Original bundle": u.bundle_sha256,
@@ -358,7 +387,10 @@ function Selection({
                 />
                 <References members={u.members ?? []} />
                 {u.unit_id ? (
-                  <RecordDetails title="Original output references" value={u.outputs ?? []} />
+                  <RecordDetails
+                    title="Original output references"
+                    value={u.outputs ?? []}
+                  />
                 ) : (
                   <>
                     <h3>Recorded disposition</h3>
@@ -366,16 +398,20 @@ function Selection({
                       u.dispositions.map((d) => (
                         <RecordDetails
                           key={d.reference.topic + "/" + d.reference.offset}
-                          title={[d.kind, d.code ?? d.action].filter(Boolean).join(" · ")}
+                          title={[d.kind, d.code ?? d.action]
+                            .filter(Boolean)
+                            .join(" · ")}
                           value={d}
                         />
                       ))
                     ) : (
-                      <p>No disposition could be linked to this physical input.</p>
+                      <p>
+                        No disposition could be linked to this physical input.
+                      </p>
                     )}
                     <p>
-                      Replay requires a verified processing decision and complete
-                      original membership.
+                      Replay requires a verified processing decision and
+                      complete original membership.
                     </p>
                   </>
                 )}
@@ -450,11 +486,17 @@ function Selection({
                   )
                   .map((p) => (
                     <option value={p.bundle_sha256} key={p.bundle_sha256}>
-                      Revision {p.revision} · {p.bundle_sha256}
+                      Revision {p.revision}
                     </option>
                   ))}
               </select>
             </label>
+            {policy && (
+              <details>
+                <summary>Selected policy digest</summary>
+                <code>{policy}</code>
+              </details>
+            )}
             <details open>
               <summary>Explicit offline schedule</summary>
               <ol>
@@ -464,7 +506,8 @@ function Selection({
                       {s.action}
                       {s.action === "input"
                         ? " · unit " +
-                          short(s.unit!) +
+                          (selected.findIndex((u) => u.unit_id === s.unit) +
+                            1) +
                           " member " +
                           ((s.member ?? 0) + 1)
                         : ""}{" "}
@@ -560,18 +603,26 @@ function Selection({
             <h3>Replay preview</h3>
             <Facts
               values={{
-                "Original run": preview.run,
-                Worker: preview.worker,
                 Mode: preview.mode,
                 "Selected units": preview.units,
                 "Physical inputs": preview.input_count,
                 "Original outputs": preview.output_count,
                 "Current schedule steps": preview.schedule_steps,
-                "Current bundle": preview.bundle_sha256 ?? "Historical policy",
-                "Request SHA-256": preview.request_sha256,
-                "Archive prefix": preview.archive_prefix_sha256,
               }}
             />
+            <details>
+              <summary>Preview identifiers</summary>
+              <Facts
+                values={{
+                  "Original run": preview.run,
+                  Worker: preview.worker,
+                  "Current bundle":
+                    preview.bundle_sha256 ?? "Historical policy",
+                  "Request SHA-256": preview.request_sha256,
+                  "Archive prefix": preview.archive_prefix_sha256,
+                }}
+              />
+            </details>
             <RecordDetails
               title="Original commands"
               value={preview.original_commands}
@@ -654,17 +705,20 @@ export function Replays(props: Props) {
             });
           }}
         >
-          <div className="filter-grid">
-            <label>
-              Worker ID
-              <input name="worker" defaultValue={worker} />
-            </label>
-            <label>
-              Original run ID
-              <input name="run" defaultValue={run} />
-            </label>
-          </div>
-          <button>Find inputs</button>
+          <details>
+            <summary>Filter by worker or run identifier</summary>
+            <div className="filter-grid">
+              <label>
+                Worker ID
+                <input name="worker" defaultValue={worker} />
+              </label>
+              <label>
+                Original run ID
+                <input name="run" defaultValue={run} />
+              </label>
+            </div>
+            <button>Find inputs</button>
+          </details>
           {event && (
             <p>
               Showing the selected event.{" "}

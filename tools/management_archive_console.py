@@ -1,6 +1,7 @@
 """Read-only investigation of verified P15b2 archive prefixes and pinned replay previews."""
 
 import base64
+import codecs
 import fcntl
 import hmac
 import json
@@ -20,7 +21,10 @@ from pathlib import Path
 
 import historical as history
 import lifecycle_replay as executor
+import yaml
 from management_api import RequestError, source_name
+from management_archive_read import archive_read
+from management_log_fields import normalized_fields
 from management_replay import read_request
 
 OUTCOMES = {
@@ -65,7 +69,10 @@ SUMMARY = (
     "availability",
     "unit_id",
     "kind",
+    "normalized",
+    "log_excerpt",
 )
+ORIGINAL_PREVIEW = 16384
 LIMIT = 16 * history.MIB
 TTL = 300
 
@@ -124,6 +131,8 @@ class Catalog:
     heads: dict
     topics: dict
     unresolved_inputs: dict = field(default_factory=dict)
+    originals: dict = field(default_factory=dict)
+    projection_bytes: int = 0
 
 
 def public_member(record_id, evidence, reference):
@@ -147,12 +156,85 @@ def disposition(env, reference):
     )
 
 
-def project(header, rows, graph, prefix):
+def display_original(data, digest):
+    check(history.sha(data) == digest, 409, "original_integrity_failed")
+    shown = data[:ORIGINAL_PREVIEW]
+    try:
+        text = codecs.getincrementaldecoder("utf-8")().decode(shown, final=len(shown) == len(data))
+        if any(ord(c) < 32 and c not in "\n\r\t" for c in text):
+            raise ValueError
+        content, encoding, length = text, "utf-8", len(text.encode())
+    except ValueError:
+        content, encoding, length = base64.b64encode(shown).decode(), "base64", len(shown)
+    return dict(
+        content=content,
+        encoding=encoding,
+        shown_bytes=length,
+        byte_length=len(data),
+        truncated=length < len(data),
+        evidence_sha256=digest,
+    )
+
+
+def original_object(objects, member, cache=None):
+    digest = member["object_sha256"]
+    check(re.fullmatch("[a-f0-9]{64}", digest), 409, "original_integrity_failed")
+    try:
+        path = history.safe(objects / digest)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            check(
+                stat.S_ISREG(info.st_mode) and info.st_size <= 32 * history.MIB,
+                409,
+                "original_integrity_failed",
+            )
+            # The single-entry cache is private to this verified export or serialized reader.
+            # Replacements and in-place edits both invalidate the digest proof.
+            key = (
+                digest,
+                info.st_dev,
+                info.st_ino,
+                info.st_ctime_ns,
+                info.st_mtime_ns,
+                info.st_size,
+            )
+            data = cache.get(key) if cache is not None else None
+            if data is None:
+                data = stream.read(32 * history.MIB + 1)
+                check(
+                    len(data) == info.st_size and history.sha(data) == digest,
+                    409,
+                    "original_integrity_failed",
+                )
+                if cache is not None:
+                    cache.clear()
+                    cache[key] = data
+    except FileNotFoundError:
+        raise RequestError(404, "original_unavailable") from None
+    except (OSError, ValueError):
+        raise RequestError(409, "original_integrity_failed") from None
+    if "byte_range" in member:
+        start, count = (member["byte_range"][k] for k in ("offset", "length"))
+        check(
+            0 <= start < len(data) and 0 < count <= len(data) - start,
+            409,
+            "original_integrity_failed",
+        )
+        data = data[start : start + count]
+    return display_original(data, member["evidence_sha256"])
+
+
+def project(header, rows, graph, prefix, objects=None):
     manifest = header["manifest"]
     cluster = manifest["common"]["cluster_id"]
     inputs = {w["input_topic"]["name"]: w["worker_id"] for w in manifest["workers"]}
     locations = {(r["topic"], r["offset"]): r for r in rows}
     physical = {key: wire_ref(row, cluster) for key, row in locations.items() if row["value"]}
+    originals = {}
+    object_cache: dict[tuple, bytes] = {}
+    excerpt = {}
+    preview_bytes = 0
     admissions = defaultdict(list)
     member_locations = defaultdict(list)
     receipts = defaultdict(list)
@@ -165,6 +247,23 @@ def project(header, rows, graph, prefix):
             key = (inputs[coord[0]], admitted["context"]["run_id"], admitted["raw"]["record_id"])
             admissions[key].append(coord)
             raw = admitted["raw"]
+            evidence = raw["evidence"]
+            locator = public_member(raw["record_id"], evidence, physical[coord])
+            view = None
+            if "inline" in evidence:
+                data = (
+                    evidence["inline"].encode()
+                    if evidence["encoding"] == "utf-8"
+                    else base64.b64decode(evidence["inline"], validate=True)
+                )
+                view = display_original(data, evidence["sha256"])
+                preview_bytes += len(history.encoded(view))
+                check(preview_bytes <= LIMIT, 413, "archive_projection_limit")
+            originals[coord] = (locator, view)
+            if objects is not None and "object_sha256" in locator:
+                view = original_object(objects, locator, object_cache)
+            if view and view["encoding"] == "utf-8":
+                excerpt[coord] = view["content"][:240]
             member_locations[
                 (
                     *key,
@@ -229,8 +328,15 @@ def project(header, rows, graph, prefix):
         compat = graph["bundles"][bundle]["manifest"]["compatibility_sha256"]
         policies[compat][bundle] = max(policies[compat].get(bundle, 0), command["revision"])
 
+    titles = {}
+    for bundle, closure in graph["bundles"].items():
+        if "plan" in closure:
+            for rule in json.loads(closure["plan"])["rules"]:
+                title = yaml.safe_load(rule["yaml"]).get("title")
+                if isinstance(title, str):
+                    titles[bundle, rule["id"], rule["revision"]] = title[:256]
     items = {}
-    size = 0
+    size = preview_bytes
     for coord, env in graph["outputs"].items():
         if env["kind"] != "tagged":
             continue
@@ -241,6 +347,7 @@ def project(header, rows, graph, prefix):
         decision = (worker, run, doc["processing_id"])
         reasons = set()
         members = []
+        first_excerpt = None
         wire_times = defaultdict(list)
         for member in meta["evidence"]:
             record = member["record_id"]
@@ -254,6 +361,8 @@ def project(header, rows, graph, prefix):
                     reasons.add("evidence_mismatch")
                 else:
                     represented.add(key)
+                    if first_excerpt is None:
+                        first_excerpt = excerpt.get(key)
                 if not any(
                     receipt["input"] == reference
                     and receipt["record_id"] == record
@@ -366,7 +475,12 @@ def project(header, rows, graph, prefix):
             time_basis=meta["time"]["basis"],
             arrival_time=utc_millis(arrival),
             counts=doc["counts"],
-            matches=doc["matches"],
+            matches=[
+                dict(m, title=titles.get((env["bundle_sha256"], m["id"], m["revision"])))
+                for m in doc["matches"]
+            ],
+            normalized=normalized_fields(event),
+            log_excerpt=first_excerpt,
             revision=env["revision"],
             bundle_sha256=env["bundle_sha256"],
             command_sha256=env["command_sha256"],
@@ -420,6 +534,8 @@ def project(header, rows, graph, prefix):
                 arrival_time=utc_millis(locations[coord]["timestamp"]),
                 counts={},
                 matches=[],
+                log_excerpt=excerpt.get(coord),
+                normalized={},
                 outputs=[],
                 policies=[],
                 members=[public_member(record, raw["evidence"], ref)],
@@ -444,6 +560,8 @@ def project(header, rows, graph, prefix):
             ]
         },
         unresolved,
+        originals,
+        size,
     )
 
 
@@ -454,9 +572,10 @@ def load_catalog(config):
         check(history.sha(reader) == config.reader_sha256, 503, "reader_identity_failed")
         copied = root / "reader.jar"
         history.write(copied, reader)
-        header, rows, _, graph = executor.snapshot(root, root, config.archive, copied)
+        with archive_read(config.archive):
+            header, rows, objects, graph = executor.snapshot(root, root, config.archive, copied)
         prefix = history.sha(history.read(root / "export.ndjson", 128 * history.MIB))
-        return project(header, rows, graph, prefix)
+        return project(header, rows, graph, prefix, objects)
 
 
 PREVIEW_DIRECTORY_BYTES = 128 * history.MIB
@@ -529,6 +648,8 @@ class ArchiveConsole:
         self.config = config
         self.lock = threading.Lock()
         self.catalogs = {}
+        self.original_lock = threading.Lock()
+        self.object_cache = {}
         self.current = None
         self.failure = None
         self.original_issue = None
@@ -540,7 +661,7 @@ class ArchiveConsole:
         def background():
             while not self.stop.is_set():
                 try:
-                    self.refresh()
+                    self.refresh(retry_reader=True)
                 except RequestError:
                     pass
                 self.stop.wait(30)
@@ -553,7 +674,23 @@ class ArchiveConsole:
         if self.thread:
             self.thread.join(timeout=1)
 
-    def refresh(self):
+    def refresh(self, *, retry_reader=False):
+        try:
+            return self._refresh_once()
+        except RequestError as error:
+            # The pinned reader uses the same nonblocking lock for export, object reads and
+            # drain. Its existing executor exposes a generic read failure on contention.
+            # Retry one entire verified export, only when no object/integrity fault was found.
+            if (
+                not retry_reader
+                or error.code != "archive_unavailable"
+                or str(error.__cause__) != "lifecycle_replay_archive_reader"
+                or self.stop.wait(0.35)
+            ):
+                raise
+        return self._refresh_once()
+
+    def _refresh_once(self):
         try:
             value = load_catalog(self.config)
         except Exception as exc:
@@ -586,14 +723,18 @@ class ArchiveConsole:
             with self.lock:
                 self.failure = category
                 self.original_issue = original_issue
-            raise RequestError(503, category) from None
+            raise RequestError(503, category) from exc
         with self.lock:
             self.catalogs = {
                 k: v for k, v in self.catalogs.items() if value.observed_at - v.observed_at <= TTL
             }
             self.catalogs.pop(value.digest, None)
             # Retain bounded previous prefixes for outstanding cursors.
-            while len(self.catalogs) >= 8:
+            while self.catalogs and (
+                len(self.catalogs) >= 8
+                or sum(c.projection_bytes for c in self.catalogs.values()) + value.projection_bytes
+                > 2 * LIMIT
+            ):
                 self.catalogs.pop(next(iter(self.catalogs)))
             self.catalogs[value.digest] = value
             self.current = value.digest
@@ -712,9 +853,10 @@ class ArchiveConsole:
         result: list[dict] = []
         size = 0
         for _, row in found[pos : pos + limit]:
-            item = dict(row) if inputs else {k: row[k] for k in SUMMARY}
+            item = dict(row) if inputs else {k: row[k] for k in SUMMARY if k in row}
             if failed:
                 item["availability"] = row_availability(row, failed, original_issue)
+                item["log_excerpt"] = None
             length = len(history.encoded(item))
             if size + length > history.MIB - 16384:
                 check(result, 413, "summary_limit")
@@ -753,16 +895,58 @@ class ArchiveConsole:
         )
         check("snapshot" in query)
         cat, failure, original_issue = self.catalog(query["snapshot"])
-        check(uid in cat.items, 404, "event_unavailable")
-        row = cat.items[uid][0]
+        entry = cat.items.get(uid) or cat.unresolved_inputs.get(uid)
+        check(entry is not None, 404, "event_unavailable")
+        row = entry[0]
         return bounded(
             dict(
                 row,
                 snapshot=cat.digest,
                 observed_at=cat.observed_at,
                 availability=row_availability(row, failure, original_issue),
+                log_excerpt=None if failure else row.get("log_excerpt"),
             )
         )
+
+    def original(self, uid, query):
+        check(
+            set(query) == {"snapshot", "member"}
+            and re.fullmatch("[a-f0-9]{64}", query["snapshot"])
+            and re.fullmatch("0|[1-9][0-9]{0,5}", query["member"])
+        )
+        cat, failure, issue = self.catalog(query["snapshot"])
+        entry = cat.items.get(uid) or cat.unresolved_inputs.get(uid)
+        check(entry is not None, 404, "original_unavailable")
+        index = int(query["member"])
+        members = entry[0]["members"]
+        check(index < len(members), 404, "original_unavailable")
+        member = members[index]
+        ref = member["reference"]
+        check(ref, 404, "original_unavailable")
+        captured = cat.originals.get((ref["topic"], ref["offset"]))
+        check(captured and captured[0] == member, 409, "original_integrity_failed")
+        if "object_sha256" in member:
+            try:
+                with self.original_lock:
+                    view = original_object(
+                        self.config.archive / "objects", member, self.object_cache
+                    )
+            except RequestError as error:
+                category = (
+                    "original_unavailable" if error.status == 404 else "archive_integrity_failed"
+                )
+                with self.lock:
+                    self.failure = category
+                    self.original_issue = (member["object_sha256"], category)
+                raise
+            if failure and (issue is None or member["object_sha256"] == issue[0]):
+                raise RequestError(409, "original_integrity_failed")
+
+        else:
+            check(not failure, 409, "original_integrity_failed")
+            view = captured[1]
+        check(view is not None, 404, "original_unavailable")
+        return dict(view, record_id=member["record_id"])
 
     def preview(self, body):
         check(isinstance(body, dict))

@@ -361,6 +361,7 @@ def needs_search(paths):
                     "tools/search_writer",
                     "tools/check_search_writer",
                     "tools/management_search",
+                    "tools/management_log_fields.py",
                     "packages/admin-ui/",
                     "tools/tests/test_search_writer",
                 )
@@ -521,6 +522,7 @@ def needs_maintenance(paths):
         "tsconfig.base.json",
         "tools/management_api.py",
         "tools/management_search.py",
+        "tools/management_log_fields.py",
         "tools/management_browser_verify.py",
         "tools/management_qualification.py",
         "tools/management_store.py",

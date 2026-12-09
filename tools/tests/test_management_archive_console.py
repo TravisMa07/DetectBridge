@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import historical
 from management_api import RequestError
-from management_archive_console import ArchiveConsole, Catalog, project
+from management_archive_console import ORIGINAL_PREVIEW, ArchiveConsole, Catalog, project
 
 RUN = "eeee0000-0000-4000-8000-000000000001"
 WORKER = "eeee0000-0000-4000-8000-000000000002"
@@ -62,7 +62,7 @@ class ArchiveConsoleTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
-        self.server = ArchiveConsole(SimpleNamespace(requests=self.root))
+        self.server = ArchiveConsole(SimpleNamespace(requests=self.root, archive=self.root))
         self.catalog = Catalog(
             "f" * 64,
             "deployment",
@@ -117,20 +117,32 @@ class ArchiveConsoleTests(unittest.TestCase):
         records: dict[tuple[str, int], dict] = {}
         source = {"namespace": "reviewed", "instance": "audit"}
         ctx = {"run_id": RUN}
+        data = b"prefix-data" + b"abcdefg" + b"private-tail"
+        content_digest = historical.sha(b"abcdefg")
+        object_digest = historical.sha(data)
+        objects = self.root / "objects"
+        objects.mkdir()
+        obj = objects / object_digest
+        obj.write_bytes(data)
         for n, record_id in enumerate(("pending", "late", "repeat", "repeat")):
             raw = dict(
                 record_id=record_id,
                 source=source,
                 first_observed="2020-01-01T00:00:00Z",
                 evidence=dict(
-                    sha256="a" * 64,
+                    sha256=content_digest,
                     reference={
                         "uri": "file:///private/fixture",
-                        "object_sha256": "b" * 64,
+                        "object_sha256": object_digest,
                         "byte_range": {"offset": 11, "length": 7},
                     },
                 ),
             )
+            if n == 0:
+                message = "x" * (ORIGINAL_PREVIEW - 1) + "✓"
+                raw["evidence"] = dict(
+                    sha256=historical.sha(message.encode()), inline=message, encoding="utf-8"
+                )
             admission = dict(kind="record", raw=raw, context=ctx)
             records["in", n] = admission
             reference = wire("in", n, admission)
@@ -146,7 +158,7 @@ class ArchiveConsoleTests(unittest.TestCase):
                 record_id=record_id,
                 raw_sha256=historical.sha(historical.encoded(orig["raw"])),
                 context_sha256=historical.sha(historical.encoded(ctx)),
-                evidence_sha256="a" * 64,
+                evidence_sha256=orig["raw"]["evidence"]["sha256"],
             )
             diag = dict(
                 code="late_evidence",
@@ -179,7 +191,11 @@ class ArchiveConsoleTests(unittest.TestCase):
         outs["out", 2] = env
         wire("out", 2, env)
         catalog = project(
-            header, rows, dict(inputs=records, outputs=outs, commands={}, bundles={}), "9" * 64
+            header,
+            rows,
+            dict(inputs=records, outputs=outs, commands={}, bundles={}),
+            "9" * 64,
+            objects,
         )
         self.publish(catalog)
         self.assertEqual(self.server.events({})["items"], [])
@@ -188,6 +204,45 @@ class ArchiveConsoleTests(unittest.TestCase):
         self.assertEqual(set(by_offset), {0, 1, 2, 3})
         self.assertEqual(len({r["id"] for r in page["items"]}), 4)
         self.assertNotIn("file:///private", json.dumps(page))
+        query = dict(snapshot=catalog.digest, member="0")
+        inline = self.server.original(by_offset[0]["id"], query)
+        self.assertTrue(inline["truncated"])
+        self.assertEqual(inline["shown_bytes"], ORIGINAL_PREVIEW - 1)
+        self.assertEqual(inline["content"], message[:-1])
+        self.assertEqual(inline["byte_length"], len(message.encode()))
+        self.assertEqual(by_offset[0]["log_excerpt"], "x" * 240)
+        self.assertEqual(by_offset[1]["log_excerpt"], "abcdefg")
+        self.assertEqual(
+            self.server.detail(by_offset[0]["id"], {"snapshot": catalog.digest})["log_excerpt"],
+            "x" * 240,
+        )
+
+        def original():
+            return self.server.original(by_offset[1]["id"], query)
+
+        self.assertEqual(original()["content"], "abcdefg")
+        self.assertEqual(original()["shown_bytes"], 7)
+        obj.write_bytes(b"edited")
+        with self.assertRaises(RequestError) as damaged:
+            original()
+        self.assertEqual(damaged.exception.code, "original_integrity_failed")
+        obj.unlink()
+        with self.assertRaises(RequestError) as absent:
+            original()
+        self.assertEqual(absent.exception.code, "original_unavailable")
+        with self.assertRaises(RequestError):
+            self.server.original(by_offset[0]["id"], dict(query, member="1"))
+        with self.assertRaises(RequestError):
+            self.server.original(by_offset[0]["id"], dict(query, uri="file:///other"))
+        self.assertIsNone(
+            self.server.detail(by_offset[1]["id"], {"snapshot": catalog.digest})["log_excerpt"]
+        )
+        self.assertTrue(all(row["log_excerpt"] is None for row in self.server.inputs({})["items"]))
+        obj.write_bytes(data)
+        with self.assertRaises(RequestError):
+            original()
+        self.publish(catalog)
+        self.assertEqual(original()["content"], "abcdefg")
         late = by_offset[1]
         self.assertEqual(late["members"][0]["reference"], late_ref)
         self.assertEqual(late["members"][0]["byte_range"], {"offset": 11, "length": 7})
@@ -213,6 +268,60 @@ class ArchiveConsoleTests(unittest.TestCase):
                 )
             self.assertEqual(exc.exception.status, 409)
         self.assertEqual(self.server.inputs(dict(outcome="unmatched"))["items"], [])
+
+    def test_background_reader_retry_is_bounded_and_requires_verified_graph(self):
+        transient = ValueError("lifecycle_replay_archive_reader")
+        with patch.object(self.server.stop, "wait", return_value=False):
+            with patch(
+                "management_archive_console.load_catalog", side_effect=[transient, self.catalog]
+            ) as load:
+                self.assertEqual(self.server.refresh(retry_reader=True), self.catalog.digest)
+                self.assertEqual(load.call_count, 2)
+                self.assertIsNone(self.server.failure)
+            with patch("management_archive_console.load_catalog", side_effect=transient) as load:
+                with self.assertRaises(RequestError):
+                    self.server.refresh(retry_reader=True)
+                self.assertEqual(load.call_count, 2)
+                self.assertEqual(self.server.failure, "archive_unavailable")
+            with patch(
+                "management_archive_console.load_catalog",
+                side_effect=ValueError("lifecycle_archive_evidence_digest"),
+            ) as load:
+                with self.assertRaises(RequestError):
+                    self.server.refresh(retry_reader=True)
+                self.assertEqual(load.call_count, 1)
+                self.assertEqual(self.server.failure, "archive_integrity_failed")
+
+    def test_cached_prefixes_share_a_total_projection_budget(self):
+        from management_archive_console import LIMIT
+
+        prefixes = ["1" * 64, "2" * 64, "3" * 64]
+        for digest in prefixes:
+            self.publish(replace(self.catalog, digest=digest, projection_bytes=LIMIT))
+        with self.assertRaises(RequestError) as expired:
+            self.server.catalog(prefixes[0])
+        self.assertEqual(expired.exception.status, 410)
+        self.assertEqual(self.server.catalog(prefixes[1])[0].digest, prefixes[1])
+
+    def test_original_binary_range_digest_and_identity(self):
+        from management_archive_console import original_object
+
+        payload = b"\xff\x00\x01"
+        digest = historical.sha(payload)
+        (self.root / digest).write_bytes(payload)
+        locator = dict(object_sha256=digest, evidence_sha256=digest)
+        binary = original_object(self.root, locator)
+        self.assertEqual(binary["encoding"], "base64")
+        self.assertEqual(base64.b64decode(binary["content"]), payload)
+        changes: list[dict] = [
+            dict(byte_range={"offset": 1, "length": 4}),
+            dict(evidence_sha256="b" * 64),
+            dict(object_sha256="../anything"),
+        ]
+        for change in changes:
+            with self.assertRaises(RequestError) as bad:
+                original_object(self.root, dict(locator, **change))
+            self.assertEqual(bad.exception.code, "original_integrity_failed")
 
     def test_cursor_ignores_new_prefix_and_fails_closed_on_expiry_or_filter_change(self):
         page = self.server.events({"limit": "2"})

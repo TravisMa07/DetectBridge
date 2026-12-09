@@ -200,14 +200,17 @@ function App() {
     change: (value: string) => void,
   ) {
     return (
-      <label>
-        {label}
-        <input
-          spellCheck={false}
-          value={value}
-          onChange={(e) => change(e.target.value.trim())}
-        />
-      </label>
+      <details>
+        <summary>Enter digest manually</summary>
+        <label>
+          {label}
+          <input
+            spellCheck={false}
+            value={value}
+            onChange={(e) => change(e.target.value.trim())}
+          />
+        </label>
+      </details>
     );
   }
   const prepared =
@@ -243,7 +246,13 @@ function App() {
         </nav>
       )}
       <main>
-        <h1>{token ? views[view] : "Operator console"}</h1>
+        <h1>
+          {token
+            ? view === "events"
+              ? "Log explorer"
+              : views[view]
+            : "Operator console"}
+        </h1>
         {error && (
           <div ref={alert} tabIndex={-1} role="alert">
             {error}
@@ -351,10 +360,11 @@ function App() {
                   <h2>Deployment</h2>
                   {binding?.target === bundle && binding ? (
                     <>
-                      <p>
-                        Observed revision {binding.head.expected_revision} ·{" "}
-                        {binding.head.deployment_id}
-                      </p>
+                      <p>Observed revision {binding.head.expected_revision}</p>
+                      <details>
+                        <summary>Deployment identifier</summary>
+                        <code>{binding.head.deployment_id}</code>
+                      </details>
                       {act("Prepare activation", "prepare_candidate", {
                         ...target,
                         action: "activate",
@@ -441,9 +451,14 @@ function App() {
                               setRetry((v) => v + 1);
                             }}
                           >
-                            {item.operation} · {item.id}
+                            {item.operation.replaceAll("_", " ")} · job{" "}
+                            {item.sequence}
                           </button>{" "}
                           {item.state}
+                          <details>
+                            <summary>Job reference</summary>
+                            <code>{item.id}</code>
+                          </details>
                         </li>
                       ))}
                     </ul>

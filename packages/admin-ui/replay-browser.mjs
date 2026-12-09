@@ -14,6 +14,12 @@ async function press(element) {
   await element.focus();
   await page.keyboard.press("Enter");
 }
+async function reveal(locator) {
+  await locator.waitFor({ state: "attached" });
+  const closed = locator.locator("xpath=ancestor::details[not(@open)]");
+  while (await closed.count())
+    await press(closed.first().locator(":scope > summary"));
+}
 async function login(token) {
   await page.getByLabel("Bearer credential").fill(token);
   await press(exact("button", "Connect"));
@@ -29,6 +35,7 @@ async function run(c) {
   if (c.op === "open") {
     await page.goto(c.url);
     await login(c.token);
+    await press(exact("link", "Overview"));
     await exact("heading", "Pipeline observations").waitFor();
     if (c.topic) {
       // Open the measurement covering the tested original's physical offset.
@@ -60,11 +67,13 @@ async function run(c) {
       await press(exact("link", "Events & detections"));
     }
     stage = "timeline filters";
-    await page
-      .getByLabel("Original run", { exact: true })
-      .fill(c.expected.original_run_id);
+    const filter = page.getByLabel("Original run", { exact: true });
+    await reveal(filter);
+    await filter.fill(c.expected.original_run_id);
     await press(exact("button", "Apply filters"));
-    const event = exact("link", c.expected.event_id);
+    const event = page
+      .locator('tr[data-event="' + c.expected.event_id + '"] a')
+      .first();
     await event.waitFor();
     await page.waitForFunction((run) => {
       const p = new URLSearchParams(location.hash.slice(1));
@@ -82,23 +91,56 @@ async function run(c) {
     if (c.expected.command_sha256)
       assert.equal(trace.command_sha256, c.expected.command_sha256);
     const panel = exact("complementary", "Processing trace");
-    await panel.getByText(trace.command_sha256, { exact: true }).waitFor();
+    stage = "original log evidence";
+    const original = panel.locator("pre[data-original]");
+    await original.waitFor();
     assert.ok(trace.members.length && trace.unit_id && trace.versions);
-    for (const m of trace.members)
-      await panel.getByText(m.record_id, { exact: true }).first().waitFor();
+    assert.equal(trace.members.length, c.expected.original_logs.length);
+    const visible = await page.locator("body").innerText();
+    for (const digest of [
+      trace.command_sha256,
+      trace.bundle_sha256,
+      ...trace.members.map((m) => m.evidence_sha256),
+    ]) {
+      assert.ok(
+        digest && !visible.includes(digest),
+        "technical digest is visible before disclosure",
+      );
+    }
+    const choose = panel.getByLabel("Original record", { exact: true });
+    for (const [index, expected] of c.expected.original_logs.entries()) {
+      if (c.expected.original_logs.length > 1)
+        await choose.selectOption(String(index));
+      await page.waitForFunction(
+        (expected) =>
+          document.querySelector("pre[data-original]")?.textContent ===
+          expected,
+        expected,
+      );
+    }
+    if (c.expected.original_logs.length > 1) await choose.selectOption("0");
+    stage = "trace identifiers";
+    const command = panel
+      .getByText(trace.command_sha256, { exact: true })
+      .first();
+    assert.equal(await command.isVisible(), false);
+    await press(
+      panel.getByText("Trace identifiers and versions", { exact: true }),
+    );
+    await command.waitFor();
     await press(exact("link", "Select retained inputs"));
     return {
       unit_id: trace.unit_id,
-      members: trace.members,
+      original_logs_verified: c.expected.original_logs.length,
+      members: trace.members.map(({ reference }) => ({ reference })),
       command_sha256: trace.command_sha256,
       outputs: trace.outputs,
     };
   }
   if (c.op === "launch") {
-    const unit = page.getByRole("checkbox", {
-      name: "Select unit " + trace.unit_id,
-      exact: true,
-    });
+    const unit = page.locator(
+      'input[type="checkbox"][value="' + trace.unit_id + '"]',
+    );
     await unit.waitFor();
     if (!(await unit.isChecked())) {
       await unit.focus();
@@ -115,6 +157,7 @@ async function run(c) {
     assert.equal(preview.units, 1);
     assert.deepEqual(preview.original_commands, [trace.command_sha256]);
     if (c.mode === "current") assert.equal(preview.bundle_sha256, c.bundle);
+    await press(page.getByText("Preview identifiers", { exact: true }));
     await page
       .getByText(preview.request_sha256, { exact: true })
       .first()
@@ -175,6 +218,11 @@ async function run(c) {
       assert.equal(res.status(), 202);
       accepted = await res.json();
     }
+    await press(
+      exact("region", "Isolated results").getByText("Replay identifiers", {
+        exact: true,
+      }),
+    );
     await exact("region", "Isolated results")
       .getByText(accepted.id, { exact: true })
       .waitFor();
@@ -198,6 +246,9 @@ async function run(c) {
       assert.equal(data.committed_units, 1);
       assert.ok(data.total_units > 1);
       assert.equal(data.items.length, 1);
+      await reveal(
+        panel.getByText(data.items[0].result_sha256, { exact: true }),
+      );
       await panel
         .getByText(data.items[0].result_sha256, { exact: true })
         .waitFor();
@@ -230,9 +281,13 @@ async function run(c) {
     assert.equal(output.length, 1);
     assert.equal(output[0].event_id, trace.event_id);
     assert.deepEqual(output[0].counts, c.counts);
+    await reveal(panel.getByText(output[0].id, { exact: true }).first());
     await panel.getByText(output[0].id, { exact: true }).waitFor();
-    for (const item of data.items)
-      await panel.getByText(item.result_sha256, { exact: true }).waitFor();
+    for (const item of data.items) {
+      const digest = panel.getByText(item.result_sha256, { exact: true });
+      await reveal(digest);
+      await digest.waitFor();
+    }
     return {
       processing_id: output[0].id,
       result_sha256: data.items.map((r) => r.result_sha256),
@@ -241,7 +296,8 @@ async function run(c) {
   }
   if (c.op === "back") {
     // Return via the browser's own history, retaining the pinned first-page filters.
-    for (let i = 0; i < 10 && page.url() !== timeline; i++) {
+    const maxHistory = 10 + trace.members.length;
+    for (let i = 0; i < maxHistory && page.url() !== timeline; i++) {
       await page.goBack();
       await page.waitForFunction(() => document.readyState === "complete");
     }
@@ -261,7 +317,10 @@ async function run(c) {
           .join(","),
     );
 
-    await exact("link", trace.event_id).waitFor();
+    await page
+      .locator('tr[data-event="' + trace.event_id + '"] a')
+      .first()
+      .waitFor();
     return true;
   }
   throw Error("unknown_browser_command");

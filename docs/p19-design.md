@@ -6,6 +6,17 @@ opens a delayed stage, inspects an event in that interval and selects its retain
 inputs for an isolated replay. Browser Back restores the original list page,
 selected row and filters. A refresh restores this context after credential entry.
 
+The December 9 owner review moved the landing page to the log timeline.
+Overview remains available for the delayed-stage journey. Timeline rows show
+a verified log excerpt where available. Opening a row follows the original
+records into their assembled event, normalized fields, recorded evaluation
+and outputs. A separate retained-input listing exposes evidence awaiting a
+decision. The full physical identities, processing revisions and digests
+remain available in technical details. The authenticated original-content
+route accepts a snapshot, an occurrence and a member ordinal. The server
+checks membership and the original evidence digest before presenting a bounded
+preview. Search shows its projected fields and recorded references.
+
 ## Which evidence can answer each question?
 
 | Operator question | Producer, identity and time basis | Granularity and retention boundary |

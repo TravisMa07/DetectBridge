@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 export const views = {
-  overview: "Overview",
   events: "Events & detections",
+  overview: "Overview",
   replays: "Replays",
   sources: "Sources & rules",
 } as const;
@@ -19,10 +19,10 @@ export function useRoute() {
     return () => window.removeEventListener("hashchange", update);
   }, []);
   const params = new URLSearchParams(hash.slice(1));
-  const candidate = params.get("view") ?? "overview";
+  const candidate = params.get("view") ?? "events";
   const view: View = Object.hasOwn(views, candidate)
     ? (candidate as View)
-    : "overview";
+    : "events";
   return { view, params };
 }
 

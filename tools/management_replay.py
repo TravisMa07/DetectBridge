@@ -125,26 +125,29 @@ def execute(config, run_id, data, channel):
     # workspace lock and same UUID arbitrate a retry against a surviving process.
     try:
         request, prefix = unpack_request(data)
-        if prefix is not None:
-            from management_replay_bound import replay
+        from management_archive_read import archive_read
 
-            result = replay(config, run_id, request, prefix, history.sha(data))
-        else:
-            with tempfile.TemporaryDirectory() as folder:
-                request_path = Path(folder).resolve() / "request.json"
-                request_path.touch(mode=0o600)
-                request_path.write_bytes(data)
-                result = executor.replay(
-                    config.archive,
-                    config.workspace,
-                    request_path,
-                    run_id,
-                    reader=config.reader,
-                    reader_sha256=config.reader_sha256,
-                    historical_jar=config.historical_jar,
-                    current_jar=config.current_jar,
-                    resume=(config.workspace / "runs" / run_id).exists(),
-                )
+        with archive_read(config.archive):
+            if prefix is not None:
+                from management_replay_bound import replay
+
+                result = replay(config, run_id, request, prefix, history.sha(data))
+            else:
+                with tempfile.TemporaryDirectory() as folder:
+                    request_path = Path(folder).resolve() / "request.json"
+                    request_path.touch(mode=0o600)
+                    request_path.write_bytes(data)
+                    result = executor.replay(
+                        config.archive,
+                        config.workspace,
+                        request_path,
+                        run_id,
+                        reader=config.reader,
+                        reader_sha256=config.reader_sha256,
+                        historical_jar=config.historical_jar,
+                        current_jar=config.current_jar,
+                        resume=(config.workspace / "runs" / run_id).exists(),
+                    )
         channel.send((result, None))
     except ValueError as error:
         channel.send((None, classify_failure(error)))

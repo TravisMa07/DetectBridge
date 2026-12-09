@@ -1,5 +1,7 @@
 """Digest-bound input and checked resume evidence for managed lifecycle replay."""
 
+import fcntl
+import os
 import shutil
 import sys
 import tempfile
@@ -12,6 +14,7 @@ from unittest.mock import Mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import historical
 import lifecycle_replay
+from management_archive_read import archive_read
 from management_replay import (
     ReplayConfig,
     ReplayProgress,
@@ -99,6 +102,17 @@ class ReplayInputTests(unittest.TestCase):
             run_replay(self.config, self.run_id, self.args, reporter, saved)
         self.assertEqual(failure.exception.code, code)
         reporter.assert_not_called()
+
+    def test_management_reads_coordinate_on_archive_and_release_on_failure(self):
+        self.config.archive.mkdir()
+        fd = os.open(self.config.archive, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        with self.assertRaisesRegex(ValueError, "reader failed"), archive_read(self.config.archive):
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            raise ValueError("reader failed")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(list(self.config.archive.iterdir()), [])
 
     def test_valid_json_replacement_cannot_rebind_digest(self):
         self.path.write_bytes(self.data + b"\n")

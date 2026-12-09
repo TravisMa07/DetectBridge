@@ -94,7 +94,8 @@ The [P17b design](docs/p17b-design.md) defines the qualification and acceptance
 boundary. The [rule administration UI](docs/management-api.md#run-the-rule-administration-ui)
 uses this listener for candidate preparation, signed deployment and worker status.
 The P19 branch adds an [investigation console](docs/management-api.md#operate-the-investigation-console)
-for archive backlog, event traces, verified replay previews and isolated results.
+for reading original logs, tracing their rule outcomes, investigating archive
+backlog and inspecting isolated replay results.
 Its [qualification ledger](docs/p19-ledger.md) tracks the runtime and integration gates.
 P19 owns detection investigation and replay controls.
 P06 provides local Kafka/Flink infrastructure and optional authenticated OpenSearch.

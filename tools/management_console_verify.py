@@ -94,6 +94,7 @@ def qualify(qual, work, validator, report):
             dict(
                 event_id=cases[0]["expected"]["event_id"],
                 original_run_id=cases[0]["run_id"],
+                original_logs=[cases[0]["admissions"][0]["raw"]["evidence"]["inline"]],
                 original_counts=literal["A"]["counts"],
                 current_counts=literal["B"]["counts"],
                 bundle_sha256=qual.bundles["B"]["manifest"]["bundle_sha256"],

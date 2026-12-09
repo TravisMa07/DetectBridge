@@ -84,6 +84,34 @@ The five-stage Chromium run passed on macOS ARM64, attempt
 The management suite passed all 70 tests locally with PostgreSQL and Chromium
 enabled. The Linux gates qualify their own pinned environments.
 
+## Owner review — log explorer
+
+The owner requested a readable log timeline, an event-level flow tree and
+technical identifiers behind disclosures after reviewing the first console.
+Commit `d50c6ea` records the expectations before this review revision.
+Chromium checked the real archive-backed listener at 1440×900 and 390×844.
+Selecting the audit row showed the original SYSCALL text and normalized
+process fields. The five input records matched the independent synthetic
+fixture. Opening the separate EOE input showed its late-evidence disposition.
+The matched rule title was readable before opening its identifiers.
+
+In the first browser run, a test still expected Overview on login. Another
+run exposed contention between two native archive readers. The management
+listener and replay worker now coordinate their access, and a background
+refresh can retry one temporary native reader failure. The CLI regression
+checks that the listener preserves reader-specific errors on direct startup.
+The pinned P17 executor remains byte-identical, preserving existing resume
+bindings. Binary and truncated content, object byte ranges, missing and
+corrupt inputs, and disclosure controls have additional regression coverage.
+
+The final retained-prefix run on macOS ARM64 explicitly verified five original
+log strings in Chromium and all committed results after interruption. Attempt
+`e5d2083adbb249a29ac5e8fc0ecc41f0` produced sanitized report SHA-256
+`8d3b88dea0b99f5142e721f88b0af1a8558ea1c99ec2c8fa7e8f90e059c37aca`.
+All 75 management tests passed with PostgreSQL and Chromium enabled. The
+repository check ran 581 tests with 19 opt-in skips, and passed static checks.
+The five-phase managed-retirement browser case also passed on the revised UI.
+
 ## Reproduction
 
 The native journey uses an isolated PostgreSQL database, freshly provisioned

@@ -4,7 +4,6 @@ import {
   Facts,
   link,
   RecordDetails,
-  short,
   State,
   utc,
   useResource,
@@ -12,7 +11,12 @@ import {
   type Connection,
 } from "./console";
 
-export type Match = { id: string; revision: string; detection_id: string };
+export type Match = {
+  id: string;
+  revision: string;
+  detection_id: string;
+  title?: string | null;
+};
 export type Ref = {
   topic: string;
   offset: number;
@@ -55,6 +59,8 @@ export type EventRow = {
   source: string;
   time: string | null;
   arrival_time: string | null;
+  log_excerpt?: string | null;
+  normalized?: Record<string, Record<string, unknown>>;
   counts: Record<string, number>;
   matches: Match[];
   revision: number | null;
@@ -62,6 +68,7 @@ export type EventRow = {
   availability: string;
 };
 export type EventDetail = EventRow & {
+  dispositions?: { kind: string; action?: string; code?: string }[];
   unit_id?: string | null;
   plan_sha256?: string;
   retention_status?: "unavailable";
@@ -123,6 +130,7 @@ const filterKeys = [
 const clearSelection = {
   cursor: null,
   event: null,
+  member: null,
   snapshot: null,
   input_cursor: null,
 };
@@ -157,28 +165,33 @@ export function References({ members }: { members: Member[] }) {
                   ? "Referenced evidence object"
                   : "Original evidence reference"}
             </strong>
-            <Facts
-              values={{
-                "Record ID": m.record_id,
-                "Evidence SHA-256": m.evidence_sha256,
-                ...(wire
-                  ? {
-                      "Wire SHA-256": wire.value_sha256,
-                      "Topic ID": wire.topic_id,
-                      "Cluster ID": wire.cluster_id,
-                    }
-                  : {}),
-                ...(obj || m.object_sha256
-                  ? { "Object SHA-256": obj?.object_sha256 ?? m.object_sha256 }
-                  : {}),
-                ...(range
-                  ? {
-                      "Byte range":
-                        range.offset + " + " + range.length + " bytes",
-                    }
-                  : {}),
-              }}
-            />
+            <details>
+              <summary>Record identifiers and reference</summary>
+              <Facts
+                values={{
+                  "Record ID": m.record_id,
+                  "Evidence SHA-256": m.evidence_sha256,
+                  ...(wire
+                    ? {
+                        "Wire SHA-256": wire.value_sha256,
+                        "Topic ID": wire.topic_id,
+                        "Cluster ID": wire.cluster_id,
+                      }
+                    : {}),
+                  ...(obj || m.object_sha256
+                    ? {
+                        "Object SHA-256": obj?.object_sha256 ?? m.object_sha256,
+                      }
+                    : {}),
+                  ...(range
+                    ? {
+                        "Byte range":
+                          range.offset + " + " + range.length + " bytes",
+                      }
+                    : {}),
+                }}
+              />
+            </details>
             {m.retention_occurrences?.map((occurrence) => (
               <div
                 className="retention"
@@ -197,32 +210,41 @@ export function References({ members }: { members: Member[] }) {
                       ? "Retained in this archive"
                       : "Unavailable in this archive"}
                 </strong>
-                <Facts
-                  values={{
-                    "Managed archive": occurrence.managed_id,
-                    "Archive binding": occurrence.archive_binding_sha256,
-                    "Observed at (UTC)": utc(occurrence.observed_at),
-                    Topic: occurrence.topic,
-                    "Topic ID": occurrence.topic_id,
-                    "Kafka cluster": occurrence.cluster_id,
-                    "Retained floor": occurrence.retained_floor,
-                    "Segment SHA-256": occurrence.segment_sha256,
-                    ...(occurrence.retirement_id
-                      ? {
-                          "Retirement ID": occurrence.retirement_id,
-                          "Retired by sequence": occurrence.retired_by_sequence,
-                        }
-                      : {}),
-                    Partition: occurrence.partition,
-                    Offset: occurrence.offset,
-                    "Wire SHA-256": occurrence.value_sha256,
-                    ...(occurrence.retirement_sequence != null
-                      ? {
-                          "Retirement sequence": occurrence.retirement_sequence,
-                        }
-                      : {}),
-                  }}
-                />
+                <p className="scope">
+                  {occurrence.topic} · partition {occurrence.partition} · offset{" "}
+                  {occurrence.offset} · {utc(occurrence.observed_at)}
+                </p>
+                <details>
+                  <summary>Receipt identifiers and coordinates</summary>
+                  <Facts
+                    values={{
+                      "Managed archive": occurrence.managed_id,
+                      "Archive binding": occurrence.archive_binding_sha256,
+                      "Observed at (UTC)": utc(occurrence.observed_at),
+                      Topic: occurrence.topic,
+                      "Topic ID": occurrence.topic_id,
+                      "Kafka cluster": occurrence.cluster_id,
+                      "Retained floor": occurrence.retained_floor,
+                      "Segment SHA-256": occurrence.segment_sha256,
+                      ...(occurrence.retirement_id
+                        ? {
+                            "Retirement ID": occurrence.retirement_id,
+                            "Retired by sequence":
+                              occurrence.retired_by_sequence,
+                          }
+                        : {}),
+                      Partition: occurrence.partition,
+                      Offset: occurrence.offset,
+                      "Wire SHA-256": occurrence.value_sha256,
+                      ...(occurrence.retirement_sequence != null
+                        ? {
+                            "Retirement sequence":
+                              occurrence.retirement_sequence,
+                          }
+                        : {}),
+                    }}
+                  />
+                </details>
               </div>
             ))}
             {m.evidence_source != null && (
@@ -237,6 +259,182 @@ export function References({ members }: { members: Member[] }) {
     </ol>
   );
 }
+function projectedSummary(row: EventRow) {
+  const n = row.normalized;
+  const values = [
+    n?.event?.action,
+    n?.process?.name ?? n?.process?.executable,
+    n?.host?.hostname ?? n?.host?.name,
+    n?.user?.name,
+    n?.event?.code,
+  ];
+  return values
+    .filter((v) => typeof v === "string" || typeof v === "number")
+    .join(" · ");
+}
+function Normalized({
+  row,
+  projection,
+}: {
+  row: EventRow;
+  projection: boolean;
+}) {
+  const fields = Object.entries(row.normalized ?? {}).flatMap(
+    ([group, fields]) =>
+      Object.entries(fields).flatMap(([key, value]) =>
+        value && typeof value === "object" && !Array.isArray(value)
+          ? Object.entries(value).map(([sub, entry]) => [
+              group + "." + key + "." + sub,
+              entry,
+            ])
+          : [[group + "." + key, value]],
+      ),
+  );
+  return fields.length ? (
+    <>
+      <h4>{projection ? "Projected fields" : "Normalized event fields"}</h4>
+      <Facts
+        values={Object.fromEntries(
+          fields.map(([key, value]) => [
+            key,
+            Array.isArray(value) ? value.join(", ") : String(value),
+          ]),
+        )}
+      />
+    </>
+  ) : null;
+}
+type Original = {
+  record_id: string;
+  evidence_sha256: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+  byte_length: number;
+  shown_bytes: number;
+  truncated: boolean;
+};
+function InputNode({
+  read,
+  d,
+  params,
+  snapshot,
+  profile,
+  refresh,
+}: {
+  read: Connection;
+  d: EventDetail;
+  params: URLSearchParams;
+  snapshot: string;
+  profile: string;
+  refresh: number;
+}) {
+  const members = d.members ?? [];
+  const requested = Number(params.get("member") ?? 0);
+  const selected =
+    Number.isInteger(requested) && requested >= 0 && requested < members.length
+      ? requested
+      : 0;
+  const member = members[selected];
+  const original = useResource<Original>(
+    read,
+    member && profile === "archive"
+      ? api("originals/" + encodeURIComponent(d.id), {
+          snapshot,
+          member: selected,
+        })
+      : null,
+    refresh,
+  );
+  const data = original.data;
+  const valid =
+    data &&
+    member &&
+    data.record_id === member.record_id &&
+    data.evidence_sha256 === member.evidence_sha256;
+  return (
+    <details open>
+      <summary>Input records</summary>
+      {members.length > 1 && (
+        <label>
+          Original record
+          <select
+            aria-label="Original record"
+            value={selected}
+            onChange={(e) => {
+              location.hash = link(params, "events", {
+                member: Number(e.target.value),
+              });
+            }}
+          >
+            {members.map((m, i) => (
+              <option key={i} value={i}>
+                Record {i + 1} of {members.length}
+                {m.reference && "topic" in m.reference
+                  ? " · offset " + m.reference.offset
+                  : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {profile === "archive" && member && (
+        <>
+          <h4>Original log</h4>
+          {original.loading && !data && <p role="status">Reading original…</p>}
+          {valid ? (
+            <>
+              <pre data-original="" className="original-log">
+                {data.content}
+              </pre>
+              <p className="scope">
+                {data.encoding === "base64"
+                  ? "Base64 representation"
+                  : "UTF-8 text"}{" "}
+                ·{" "}
+                {data.truncated
+                  ? data.shown_bytes +
+                    " of " +
+                    data.byte_length +
+                    " bytes shown"
+                  : data.byte_length + " bytes"}
+              </p>
+            </>
+          ) : (
+            (original.error || data) && (
+              <p role="status" className="notice">
+                Original log unavailable ·{" "}
+                {original.error ??
+                  "Evidence identity differs from the selected record."}
+              </p>
+            )
+          )}
+        </>
+      )}
+      {profile === "search" && (
+        <p className="scope">
+          The search projection supplies fields. Original log availability
+          requires a verified archive occurrence.
+        </p>
+      )}
+      <Normalized row={d} projection={profile === "search"} />
+      {d.retention_status === "unavailable" && (
+        <p className="notice" role="status">
+          Managed archive receipts unavailable
+          {d.retention_checked_at != null
+            ? " · checked " + utc(d.retention_checked_at)
+            : ""}
+          .
+        </p>
+      )}
+      {member ? (
+        <References members={[member]} />
+      ) : (
+        <p>Original membership is unavailable in this profile.</p>
+      )}
+    </details>
+  );
+}
+
 function Detail({
   read,
   params,
@@ -279,118 +477,144 @@ function Detail({
       <State request={result} />
       {d && (
         <>
-          <Facts
-            values={{
-              "Event ID": d.event_id,
-              "Processing ID": d.processing_id,
-              Source: d.source,
-              "Event time (UTC)": utc(d.time),
-              "Time basis": d.time_basis,
-              "Arrival time (UTC)": utc(d.arrival_time),
-              "Original run": d.run,
-              "Evidence availability": d.availability.replaceAll("_", " "),
-            }}
-          />
-          <h3>Original evidence</h3>
-          {d.retention_status === "unavailable" && (
-            <p className="notice" role="status">
-              Managed archive receipts unavailable
-              {d.retention_checked_at != null
-                ? " · checked " + utc(d.retention_checked_at)
-                : ""}
-              .
-            </p>
-          )}
-          {d.members?.length ? (
-            <References members={d.members} />
-          ) : (
-            <p>Original membership is unavailable in this profile.</p>
-          )}
-          {d.projection_input != null && (
-            <RecordDetails
-              title="Search projection input"
-              value={d.projection_input}
-            />
-          )}
-          <h3>Processing versions</h3>
-          {d.versions && (
-            <Facts
-              values={Object.fromEntries(
-                Object.entries(d.versions).map(([k, v]) => [
-                  k,
-                  typeof v === "object" ? JSON.stringify(v) : String(v),
-                ]),
-              )}
-            />
-          )}
-          {d.assembly && (
-            <RecordDetails title="Assembly and closure" value={d.assembly} />
-          )}
-          <h3>Recorded evaluation</h3>
-          <Facts
-            values={{
-              Worker: d.worker,
-              Incarnation: d.incarnation,
-              "Plan SHA-256": d.plan_sha256,
-              "Bundle SHA-256": d.bundle_sha256,
-              "Command revision": d.revision,
-              "Signed command": d.command_sha256,
-            }}
-          />
-          <ul>
-            {Object.entries(d.counts).map(([key, count]) => (
-              <li key={key}>
-                {key.replaceAll("_", " ")} · {count}
+          <p className="trace-source">{d.source}</p>
+          <p className="scope">
+            {utc(d.time ?? d.arrival_time)} ·{" "}
+            <span>{d.availability.replaceAll("_", " ")}</span>
+          </p>
+          <ol className="flow" aria-label="Recorded processing flow">
+            <li>
+              <InputNode
+                read={read}
+                d={d}
+                params={params}
+                snapshot={snapshot}
+                profile={profile}
+                refresh={refresh}
+              />
+            </li>
+            {d.assembly && (
+              <li>
+                <RecordDetails
+                  title="Assembly and closure"
+                  value={d.assembly}
+                />
               </li>
-            ))}
-          </ul>
-          {d.matches.length > 0 && (
-            <>
-              <h3>Matched rules</h3>
-              <ul>
-                {d.matches.map((m) => (
-                  <li key={m.detection_id ?? m.id}>
-                    <strong>{m.id}</strong>
-                    <Facts
-                      values={{
-                        Revision: m.revision,
-                        Detection: m.detection_id,
-                      }}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {!!d.outputs?.length && (
-            <>
-              <h3>Recorded outputs</h3>
-              <ul>
-                {d.outputs.map((o, i) => (
-                  <li key={i}>
-                    {o.kind} · <code>{o.id}</code>
-                    {o.category && (
-                      <p>
-                        Recorded category · {o.category.replaceAll("_", " ")}
-                      </p>
-                    )}
-                    {o.rule_set != null && (
-                      <RecordDetails
-                        title="Recorded rule set"
-                        value={o.rule_set}
-                      />
-                    )}
-                    {o.reference && (
-                      <RecordDetails
-                        title="Output reference"
-                        value={o.reference}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+            )}
+            {Object.keys(d.counts).length > 0 && (
+              <li>
+                <details open>
+                  <summary>Rule evaluation</summary>
+                  <div className="outcomes">
+                    {Object.entries(d.counts)
+                      .filter(([, n]) => n > 0)
+                      .map(([key, count]) => (
+                        <span className={"count " + key} key={key}>
+                          {key.replaceAll("_", " ")} · {count}
+                        </span>
+                      ))}
+                  </div>
+                  <details>
+                    <summary>All recorded counts</summary>
+                    <ul>
+                      {Object.entries(d.counts).map(([key, count]) => (
+                        <li key={key}>
+                          {key.replaceAll("_", " ")} · {count}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                  {d.matches.length > 0 && (
+                    <ul className="matches">
+                      {d.matches.map((m, i) => (
+                        <li key={i}>
+                          <strong>
+                            {m.title ?? "Matched rule " + (i + 1)}
+                          </strong>
+                          {m.detection_id && <p>Detection recorded</p>}
+                          <details>
+                            <summary>Rule and detection identifiers</summary>
+                            <Facts
+                              values={{
+                                "Rule ID": m.id,
+                                Revision: m.revision,
+                                Detection: m.detection_id,
+                              }}
+                            />
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              </li>
+            )}
+            {!!d.outputs?.length && (
+              <li>
+                <details>
+                  <summary>Recorded outputs · {d.outputs.length}</summary>
+                  <ul>
+                    {d.outputs.map((o, i) => (
+                      <li key={i}>
+                        <strong>{o.kind}</strong>
+                        {o.category && " · " + o.category.replaceAll("_", " ")}
+                        <RecordDetails
+                          title="Output reference and identifiers"
+                          value={o}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            )}
+            {!!d.dispositions?.length && (
+              <li>
+                <details open>
+                  <summary>Recorded dispositions</summary>
+                  <ul>
+                    {d.dispositions.map((entry, i) => (
+                      <li key={i}>
+                        <strong>{entry.kind}</strong> ·{" "}
+                        {entry.action ?? entry.code}
+                        <RecordDetails
+                          title="Disposition reference"
+                          value={entry}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            )}
+          </ol>
+          <details>
+            <summary>Trace identifiers and versions</summary>
+            <Facts
+              values={{
+                "Event ID": d.event_id,
+                "Processing ID": d.processing_id,
+                "Original run": d.run,
+                Worker: d.worker,
+                Incarnation: d.incarnation,
+                "Time basis": d.time_basis,
+                "Arrival time (UTC)": utc(d.arrival_time),
+                "Plan SHA-256": d.plan_sha256,
+                "Bundle SHA-256": d.bundle_sha256,
+                "Command revision": d.revision,
+                "Signed command": d.command_sha256,
+              }}
+            />
+            {d.versions && (
+              <RecordDetails title="Processing versions" value={d.versions} />
+            )}
+            {d.projection_input != null && (
+              <RecordDetails
+                title="Search projection input"
+                value={d.projection_input}
+              />
+            )}
+          </details>
           {profile === "archive" &&
             d.unit_id &&
             d.availability === "verified" && (
@@ -442,6 +666,7 @@ export function Events({
   const profile = params.get("profile") ?? "archive";
   const [retry, setRetry] = useState(0);
   const [formError, setFormError] = useState("");
+  const inputs = profile === "archive" && params.get("listing") === "inputs";
   const route = params.toString();
   // Pinning a catalog or opening a trace must preserve the operator's draft filters.
   const formKey = JSON.stringify([
@@ -454,7 +679,7 @@ export function Events({
   }, [route]);
   const result = useResource<Page<EventRow>>(
     read,
-    api("events", {
+    api(inputs ? "inputs" : "events", {
       profile,
       ...filters(params),
       limit: params.get("limit") ?? 25,
@@ -512,115 +737,136 @@ export function Events({
   }
   return (
     <>
-      <section>
-        <div className="section-head">
-          <h2>Timeline filters</h2>
-          <button onClick={refresh}>Refresh timeline</button>
-        </div>
-        <form
-          key={formKey}
-          onSubmit={(e) => {
-            e.preventDefault();
-            apply(new FormData(e.currentTarget));
-          }}
-        >
-          <div className="filter-grid">
-            <label>
-              Evidence profile
-              <select
-                aria-label="Evidence profile"
-                name="profile"
-                defaultValue={profile}
-              >
-                <option value="archive">Verified archive</option>
-                <option value="search">Search projection</option>
-              </select>
-            </label>
-            <label>
-              Source
-              <input
-                name="source"
-                defaultValue={params.get("source") ?? ""}
-                placeholder="Namespace/instance"
-              />
-            </label>
-            <label>
-              Original run
-              <input name="run" defaultValue={params.get("run") ?? ""} />
-            </label>
-            <label>
-              Matched rule ID
-              <input name="rule" defaultValue={params.get("rule") ?? ""} />
-            </label>
-            <label>
-              Recorded outcome
-              <select
-                aria-label="Recorded outcome"
-                name="outcome"
-                defaultValue={params.get("outcome") ?? ""}
-              >
-                <option value="">All outcomes</option>
-                {outcomes.map((x) => (
-                  <option key={x} value={x}>
-                    {x.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Page size
-              <select
-                aria-label="Page size"
-                name="limit"
-                defaultValue={params.get("limit") ?? 25}
-              >
-                {[2, 10, 25, 50, 100].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              From (UTC)
-              <input
-                name="start"
-                type="datetime-local"
-                step="1"
-                defaultValue={asUTCInput(params.get("start"))}
-              />
-            </label>
-            <label>
-              Until (UTC, exclusive)
-              <input
-                name="end"
-                type="datetime-local"
-                step="1"
-                defaultValue={asUTCInput(params.get("end"))}
-              />
-            </label>
-          </div>
-          {formError && <p role="alert">{formError}</p>}
-          <button>Apply filters</button>
-          {(params.has("topic") || params.has("time_basis")) && (
-            <p>
-              Archive observation · {params.get("topic")} · offsets [
-              {params.get("offset_start") ?? "?"},{" "}
-              {params.get("offset_end") ?? "?"}){" "}
-              <a
-                href={link(params, "events", {
-                  ...clearSelection,
-                  topic: null,
-                  topic_id: null,
-                  deployment: null,
-                  time_basis: null,
-                  offset_start: null,
-                  offset_end: null,
-                })}
-              >
-                Clear observation filter
-              </a>
-            </p>
-          )}
-        </form>
+      <section className="query-toolbar" aria-label="Log query">
+        <button className="refresh-timeline secondary" onClick={refresh}>
+          Refresh timeline
+        </button>
+        <details className="query-controls">
+          <summary>
+            Filter logs{" "}
+            <span className="scope">
+              {" "}
+              ·{" "}
+              {profile === "search" ? "Search projection" : "Verified archive"}
+              {params.get("source") && " · " + params.get("source")}
+              {params.has("run") && " · Run selected"}
+              {params.has("rule") && " · Rule selected"}
+              {params.has("start") && " · Time window selected"}
+              {params.has("topic") && " · Partition selected"}
+              {params.get("outcome") &&
+                " · " + params.get("outcome")?.replaceAll("_", " ")}
+            </span>
+          </summary>
+          <form
+            key={formKey}
+            onSubmit={(e) => {
+              e.preventDefault();
+              apply(new FormData(e.currentTarget));
+            }}
+          >
+            <div className="filter-grid">
+              <label>
+                Evidence profile
+                <select
+                  aria-label="Evidence profile"
+                  name="profile"
+                  defaultValue={profile}
+                >
+                  <option value="archive">Verified archive</option>
+                  <option value="search">Search projection</option>
+                </select>
+              </label>
+              <label>
+                Source
+                <input
+                  name="source"
+                  defaultValue={params.get("source") ?? ""}
+                  placeholder="Namespace/instance"
+                />
+              </label>
+              <label>
+                Recorded outcome
+                <select
+                  aria-label="Recorded outcome"
+                  name="outcome"
+                  defaultValue={params.get("outcome") ?? ""}
+                >
+                  <option value="">All outcomes</option>
+                  {outcomes.map((x) => (
+                    <option key={x} value={x}>
+                      {x.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <details className="more-filters">
+              <summary>More filters</summary>
+              <div className="filter-grid">
+                <label>
+                  Original run
+                  <input name="run" defaultValue={params.get("run") ?? ""} />
+                </label>
+                <label>
+                  Matched rule ID
+                  <input name="rule" defaultValue={params.get("rule") ?? ""} />
+                </label>
+                <label>
+                  Page size
+                  <select
+                    aria-label="Page size"
+                    name="limit"
+                    defaultValue={params.get("limit") ?? 25}
+                  >
+                    {[2, 10, 25, 50, 100].map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  From (UTC)
+                  <input
+                    name="start"
+                    type="datetime-local"
+                    step="1"
+                    defaultValue={asUTCInput(params.get("start"))}
+                  />
+                </label>
+                <label>
+                  Until (UTC, exclusive)
+                  <input
+                    name="end"
+                    type="datetime-local"
+                    step="1"
+                    defaultValue={asUTCInput(params.get("end"))}
+                  />
+                </label>
+              </div>
+            </details>
+            {formError && <p role="alert">{formError}</p>}
+            <button>Apply filters</button>
+            {(params.has("topic") || params.has("time_basis")) && (
+              <p>
+                Archive observation · {params.get("topic")} · offsets [
+                {params.get("offset_start") ?? "?"},{" "}
+                {params.get("offset_end") ?? "?"}){" "}
+                <a
+                  href={link(params, "events", {
+                    ...clearSelection,
+                    topic: null,
+                    topic_id: null,
+                    deployment: null,
+                    time_basis: null,
+                    offset_start: null,
+                    offset_end: null,
+                  })}
+                >
+                  Clear observation filter
+                </a>
+              </p>
+            )}
+          </form>
+        </details>
       </section>
       <div
         className={
@@ -629,7 +875,30 @@ export function Events({
       >
         <section>
           <div className="section-head">
-            <h2>Event timeline</h2>
+            <h2>{inputs ? "Retained inputs" : "Event timeline"}</h2>
+            {profile === "archive" && (
+              <div className="list-mode" aria-label="Timeline contents">
+                {[
+                  ["decisions", "Evaluated events"],
+                  ["inputs", "Retained inputs"],
+                ].map(([value, label]) => (
+                  <a
+                    key={value}
+                    aria-current={
+                      (inputs ? "inputs" : "decisions") === value
+                        ? "page"
+                        : undefined
+                    }
+                    href={link(params, "events", {
+                      ...clearSelection,
+                      listing: value === "inputs" ? value : null,
+                    })}
+                  >
+                    {label}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
           <State request={result}>
             <button onClick={refresh}>Start a fresh query</button>
@@ -657,14 +926,19 @@ export function Events({
                   </p>
                 )}
               {page.items.length === 0 ? (
-                <p>No retained decisions in this scope.</p>
+                <p>
+                  {inputs
+                    ? "No retained inputs in this scope."
+                    : "No recorded events in this scope."}
+                </p>
               ) : (
                 <div className="table-scroll">
                   <table data-route={route}>
                     <thead>
                       <tr>
-                        <th>Event time (UTC)</th>
-                        <th>Source and event</th>
+                        <th>Time (UTC)</th>
+                        <th>Source</th>
+                        <th>Log content</th>
                         <th>Recorded outcomes</th>
                       </tr>
                     </thead>
@@ -673,34 +947,59 @@ export function Events({
                         <tr
                           key={row.id}
                           data-occurrence={row.id}
+                          data-event={row.event_id}
                           data-run={row.run}
                           className={
                             row.id === params.get("event") ? "selected" : ""
                           }
                         >
-                          <td>{utc(row.time)}</td>
-                          <td>
+                          <td className="time-cell">
+                            <time
+                              dateTime={
+                                row.time ?? row.arrival_time ?? undefined
+                              }
+                            >
+                              {utc(row.time ?? row.arrival_time)
+                                .split("T")
+                                .map((part, i) => (
+                                  <span key={i}>{part.replace(/Z$/, "")}</span>
+                                ))}
+                            </time>
+                            {!row.time && row.arrival_time && (
+                              <small>Arrival</small>
+                            )}
+                          </td>
+                          <td className="source-cell">
                             <strong>{row.source}</strong>
-                            <br />
+                          </td>
+                          <td className="log-cell">
                             <a
-                              title={row.event_id}
-                              aria-label={row.event_id}
                               href={link(params, "events", {
                                 event: row.id,
+                                member: null,
                                 snapshot: page.snapshot,
                               })}
                             >
-                              {short(row.event_id)}
+                              {row.log_excerpt ||
+                                projectedSummary(row) ||
+                                (row.event_id
+                                  ? "Inspect recorded event"
+                                  : "Inspect retained input")}
                             </a>
-                            <div className="scope" title={row.run}>
-                              Run {short(row.run)}
-                            </div>
+                            {profile === "search" && (
+                              <small>Projected fields</small>
+                            )}
                           </td>
                           <td>
+                            {Object.keys(row.counts).length === 0 && (
+                              <span>
+                                {row.availability.replaceAll("_", " ")}
+                              </span>
+                            )}
                             {Object.entries(row.counts)
                               .filter(([, v]) => v > 0)
                               .map(([k, v]) => (
-                                <span className="count" key={k}>
+                                <span className={"count " + k} key={k}>
                                   {v} {k.replaceAll("_", " ")}
                                 </span>
                               ))}
@@ -736,6 +1035,7 @@ export function Events({
         </section>
         {params.has("event") && (
           <Detail
+            key={params.get("event")}
             read={read}
             params={params}
             snapshot={params.get("snapshot") ?? page?.snapshot ?? ""}

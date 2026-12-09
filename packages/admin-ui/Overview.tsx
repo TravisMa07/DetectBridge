@@ -90,8 +90,15 @@ function EventVolume({
     <section>
       <h2>Event volume</h2>
       <p className="scope">
-        {source ?? "All indexed sources"} · {run ?? "All runs"} · UTC event time
+        {source ?? "All indexed sources"} · {run ? "Selected run" : "All runs"}{" "}
+        · UTC event time
       </p>
+      {run && (
+        <details>
+          <summary>Run identifier</summary>
+          <code>{run}</code>
+        </details>
+      )}
       <State request={result} />
       {volume && (
         <>
@@ -333,9 +340,17 @@ export function Overview({
                 values={{
                   "Latest backlog": latest.backlog + " records",
                   "Observed at": utc(latest.observed_at),
-                  Deployment: latest.deployment_id,
                 }}
               />
+              <details>
+                <summary>Partition identifiers</summary>
+                <Facts
+                  values={{
+                    Deployment: latest.deployment_id,
+                    "Topic ID": latest.topic_id,
+                  }}
+                />
+              </details>
               <p className="scope">
                 Peak pending records per interval · {activeTopic} · partition{" "}
                 {latest.partition}

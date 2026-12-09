@@ -97,7 +97,10 @@ def verify(work, source, report):
     result = original_run / "units/000000/result.json"
     require(file_hash(result) == original["late"]["result_sha256"], "retained_source_receipt")
     evidence = json.loads(result.read_bytes())["original_outputs"][0]
+    audit = next(c for c in packet("source-cases")["cases"] if c["id"] == "audit-whoami")
+    # The EOE arrived after the original timeout closed this five-member event.
     expected = dict(
+        original_logs=[row["raw"]["evidence"]["inline"] for row in audit["admissions"][:-1]],
         event_id=original["late"]["event"],
         original_run_id=spec["request"]["original_run_id"],
         original_counts=literal,

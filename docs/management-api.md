@@ -241,30 +241,37 @@ listener builds a bounded projection of the verified archive in the background.
 Startup can show an unavailable archive until the first verification completes.
 Optional readers can be omitted for deployments that use a subset of the views.
 
-1. Open Overview and connect. Select the scope and interval in the chart or
+1. Connect on the log timeline. In the archive profile, select a log excerpt
+   to inspect its original records, normalized fields, rule evaluation and
+   outputs. Expand the technical details to inspect full identifiers, hashes
+   and archive coordinates. Each original opens a verified preview of up to
+   16 KiB. The preview shows its byte count and identifies truncated or
+   base64 content. Choose the search profile for indexed event, host, user
+   and process fields. P13c retains references to its original input.
+2. Open Overview for pipeline observations. Select the scope and interval in the chart or
    equivalent table. Archive lag is a count of physical records pending at
    observation time. The chart retains up to 24 hours of 15-second samples;
    longer intervals show the peak and its original offset range. Zero arrivals
    requires adjacent observed offsets. Stale, unavailable and uncovered periods
    have separate states. Event volume uses tagged decisions by event time.
-2. Open a delayed interval. The archive timeline filters physical occurrences
+3. Open a delayed interval. The archive timeline filters physical occurrences
    by the selected partition and half-open offset range. Selecting a retained
    row opens its original members, processing versions, actual command and
    available outputs. Choose the search profile for P13c projections. Its
    six counts can contain multiple outcomes on the same event. Original
    availability and signed worker attribution require archive evidence.
-3. Open Replays to inspect retained inputs. An input without a verified decision
+4. Open Replays to inspect retained inputs. An input without a verified decision
    shows its physical reference and any linked receipt or disposition. Replay
    selection requires a verified decision and complete original membership.
    Check the worker, original run and scope of the selected inputs. Historical
    mode uses the recorded command of each unit. Current mode requires a
    compatible published policy and an explicit schedule. Review the preview
    before submitting. A changed archive prefix requires a fresh preview.
-4. After an uncertain POST, recover the original submission using the same tab.
+5. After an uncertain POST, recover the original submission using the same tab.
    Re-enter the bearer after refresh and inspect the same job UUID. Open results
    to compare committed input and output references with that run. A missing
    or unverifiable original, incomplete run or failed dispatch remains visible.
-5. Sources & rules retains the existing P18 workflow. Choose a reviewed entry,
+6. Sources & rules retains the existing P18 workflow. Choose a reviewed entry,
    inspect its full digest, open the sample receipt and compare acknowledgment
    by incarnation against the selected signed command.
 

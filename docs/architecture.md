@@ -337,5 +337,8 @@ a projection of the verified controller or replay journal.
 P19 uses the A05–A08 administration boundary for read-only investigation and
 explicit replay. PostgreSQL stores bounded sampled archive offsets. The API
 reads P13c tagged decisions and a separate projection of verified P15b2 archive
-envelopes. Replay preview and execution bind the same archive prefix and keep
+envelopes. An authenticated content read checks membership and digest before
+returning an original or a bounded preview. Search provides the indexed
+event fields. Management readers coordinate access to the native archive
+reader across the listener and replay worker. Replay preview and execution bind the same archive prefix and keep
 the existing isolated run identity. See the [console design](p19-design.md).

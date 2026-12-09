@@ -149,7 +149,7 @@ class AdminBrowserTests(unittest.TestCase):
         from time import time
         from unittest.mock import patch
 
-        from management_archive_console import ArchiveConsole, Catalog
+        from management_archive_console import ArchiveConsole, Catalog, display_original
 
         Fixture = fixture_module.LifecycleTests
         Fixture.setUpClass()
@@ -166,6 +166,8 @@ class AdminBrowserTests(unittest.TestCase):
             end=40,
             head=40,
         )
+
+        late_line = "type=EOE msg=audit(1767225600.000:100)"
 
         def catalog(prefix, keys):
             items: dict[str, tuple[dict, None, dict]] = {}
@@ -218,7 +220,45 @@ class AdminBrowserTests(unittest.TestCase):
                     if n == 5:
                         row["availability"] = "original_unavailable"
                 items[identity] = (row, None, {})
-            return Catalog(prefix, worker, items, now, (), {topic: 40}, {topic: "fixture-topic"})
+            member = dict(
+                record_id="synthetic-late",
+                evidence_sha256=v.sha(late_line.encode()),
+                reference=dict(topic=topic, partition=0, offset=7),
+            )
+            late: dict = dict(
+                id="7" * 64,
+                unit_id=None,
+                event_id=None,
+                processing_id=None,
+                kind="retained input",
+                run=run,
+                worker=worker,
+                source=source,
+                time=None,
+                arrival_time="2026-01-01T00:01:00Z",
+                counts={},
+                matches=[],
+                availability="decision_unavailable",
+                log_excerpt=late_line,
+                members=[member],
+                dispositions=[dict(kind="preservation", code="late_evidence")],
+            )
+            return Catalog(
+                prefix,
+                worker,
+                items,
+                now,
+                (),
+                {topic: 40},
+                {topic: "fixture-topic"},
+                {late["id"]: (late, None, {})},
+                {
+                    (topic, 7): (
+                        member,
+                        display_original(late_line.encode(), member["evidence_sha256"]),
+                    )
+                },
+            )
 
         archive = ArchiveConsole(None)
         before = catalog("1" * 64, [1, 3, 4, 5, 6])
@@ -236,6 +276,12 @@ class AdminBrowserTests(unittest.TestCase):
                 # Persist a stale sample. Other states are subsequent observations for this fixture.
                 h.store.record_observation(now - 100, {topic: observed})
                 with browser(h) as ui:
+                    ui("text", text="Log explorer", exact=True)
+                    ui("link", label="Retained inputs")
+                    ui("link", label=late_line)
+                    ui("undecided", expected=late_line)
+                    ui("link", label="Evaluated events")
+                    ui("link", label="Overview")
                     ui("text", text="Stale observations", exact=True)
                     h.store.record_observation(now - 47, {topic: observed})
                     h.store.record_observation(now - 30, {topic: observed})

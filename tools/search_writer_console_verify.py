@@ -100,7 +100,7 @@ def configure_reader(stack, folder):
     return reader
 
 
-def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows):
+def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows, documents):
     """The independent time vector repeats once per run; pagination starts before run three."""
     source_row = oracle.events[(runs[0], time_event)]["rows"][0]["raw"]
     source = source_row["source"]
@@ -124,6 +124,14 @@ def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows
             and detail["bundle_sha256"] == oracle.plan["bundle_sha256"]
             and detail["availability"] == "projection_only",
             "console_trace_binding",
+        )
+        indexed = documents[(INDEX, one["id"])]
+        visible = detail["normalized"]
+        require(
+            visible == one["normalized"]
+            and bool(visible.get("event"))
+            and all(indexed["event"][k] == v for k, v in visible["event"].items()),
+            "console_normalized_event_fields",
         )
         windows = search.detail(skipped_windows, dict(profile="search", snapshot=first["snapshot"]))
         require(

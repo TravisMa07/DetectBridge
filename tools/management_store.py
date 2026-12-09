@@ -36,6 +36,11 @@ class OperationError(Exception):
     def __init__(self, code: str, progress=None):
         if code not in {
             "candidate_not_imported",
+            "reviewed_input_invalid",
+            "candidate_precondition_failed",
+            "profile_incompatible",
+            "mapping_missing",
+            "source_missing",
             "candidate_retired",
             "candidate_validation_failed",
             "activation_proposal_missing",

@@ -155,3 +155,37 @@ dispatcher between polls. A running replay holds the dispatcher until that
 attempt ends. Uncertain infrastructure failures stop the worker and leave the
 job recoverable. The job's attempts and its last confirmed progress remain
 available through the API.
+
+## Run the rule administration UI
+
+From the bootstrapped checkout, run `npm run build -w detectbridge-admin`.
+Start the listener as above and open `http://127.0.0.1:8765/`. Paste the
+current bearer into **Bearer credential** and connect. The page keeps it in
+memory. Refresh or rotation requires credential entry again.
+
+Provision a private mode-0700 input directory outside the candidate store.
+Place each reviewed mapped plan (up to 4 MiB) and reviewed lifecycle sample
+suite (up to 16 MiB) there as a mode-0600 regular file named
+`<sha256-of-exact-bytes>.json`. Retain the originals. Add
+`--admin-inbox "$INBOX" --runtime-root "$DEPLOYMENT"` to the worker command.
+The file digest selects the input. Import computes a separate immutable bundle
+identity from the plan and its manifest.
+
+1. Enter the reviewed plan digest and choose **Inspect source** to compare its
+   source contracts and mappings with the store profile. **Import candidate**
+   retains the exact plan, including its original YAML and provenance.
+2. Choose **Validate**, enter the suite digest and choose **Run samples**.
+   Inspect each case and expand the receipt for its expected and observed hashes.
+   A mismatch clears test readiness. Supply a passing suite and choose **Stage**.
+3. **Inspect candidate** reads journal flags and the deployment head. Choose
+   **Prepare activation**, inspect the proposal receipt and choose **Activate**
+   to publish. Track the signed revision, command digest and each participating
+   worker. Convergence requires every incarnation's durable acknowledgment.
+4. To roll back, enter the earlier staged bundle digest, inspect it, then
+   choose **Prepare rollback** and **Publish rollback**. A successful rollback
+   publishes a higher signed revision.
+5. A timed-out submission can be retried with **Retry outstanding submission**.
+   The tab retains the request, key and last job ID across refresh. **Load
+   recent jobs** retrieves the latest 25 jobs. If work stays queued, check that
+   the worker has the right inbox and runtime configuration. Reinspect the
+   candidate after a stale-head rejection.

@@ -549,7 +549,15 @@ def needs_lifecycle(paths):
 
 def needs_management(paths):
     return any(
-        p.startswith(("tools/management", "tools/tests/test_management", "deploy/management/"))
+        p in {"package.json", "package-lock.json", "tsconfig.base.json"}
+        or p.startswith(
+            (
+                "packages/admin-ui/",
+                "tools/management",
+                "tools/tests/test_management",
+                "deploy/management/",
+            )
+        )
         for p in paths
     )
 

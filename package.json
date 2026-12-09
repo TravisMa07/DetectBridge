@@ -8,7 +8,8 @@
     "npm": "11.19.0"
   },
   "workspaces": [
-    "tools/hygiene"
+    "tools/hygiene",
+    "packages/admin-ui"
   ],
   "devDependencies": {
     "typescript": "7.0.2"

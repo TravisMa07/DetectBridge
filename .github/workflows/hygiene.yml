@@ -1405,11 +1405,16 @@
           "run": "uv run --locked python tools/lifecycle_verify.py"
         },
         {
+          "name": "Build operator UI and install the pinned browser",
+          "run": "export PATH=\"$PWD/.cache/node/bin:$PATH\"\nnode .cache/npm/node_modules/npm/bin/npm-cli.js run build -w detectbridge-admin\nnode .cache/npm/node_modules/npm/bin/npm-cli.js test -w detectbridge-admin\nnode node_modules/playwright/cli.js install --with-deps chromium"
+        },
+        {
           "name": "Qualify authenticated management with PostgreSQL and pinned evaluator",
           "shell": "bash",
           "run": "bash tools/management_test_postgres.sh uv run --locked python -m unittest discover -s tools/tests -p 'test_management*.py'",
           "env": {
-            "DETECTBRIDGE_LIFECYCLE_REQUIRED": "1"
+            "DETECTBRIDGE_LIFECYCLE_REQUIRED": "1",
+            "DETECTBRIDGE_BROWSER_REQUIRED": "1"
           }
         },
         {
@@ -1490,9 +1495,16 @@
           "run": "uv run --locked python tools/lifecycle_runtime_verify.py"
         },
         {
+          "name": "Build operator UI and install the pinned browser",
+          "run": "export PATH=\"$PWD/.cache/node/bin:$PATH\"\nnode .cache/npm/node_modules/npm/bin/npm-cli.js run build -w detectbridge-admin\nnode .cache/npm/node_modules/npm/bin/npm-cli.js test -w detectbridge-admin\nnode node_modules/playwright/cli.js install --with-deps chromium"
+        },
+        {
           "name": "Qualify authenticated signed activation and rollback",
           "run": "bash tools/management_test_postgres.sh uv run --locked python tools/lifecycle_runtime_verify.py --management-activation",
-          "id": "management-qualification"
+          "id": "management-qualification",
+          "env": {
+            "DETECTBRIDGE_BROWSER_REQUIRED": "1"
+          }
         },
         {
           "name": "Retain bounded management qualification summary",

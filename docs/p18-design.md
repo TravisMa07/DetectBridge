@@ -21,7 +21,7 @@ the existing 4096-byte cap. The UI uses the same POST /v1/jobs and GET
 | test_candidate | bundle_sha256, suite_sha256 | Lifecycle outcome and exact per-case evaluator report |
 | stage_candidate | bundle_sha256 | Stage receipt |
 | inspect_candidate | bundle_sha256 | Current journal flags |
-| prepare_candidate | bundle_sha256, action (activate or rollback) | Prepared command and expected signed deployment head for submission |
+| prepare_candidate | bundle_sha256, action (activate or rollback), deployment_id, expected_revision and expected_command_sha256 from inspection | Prepared command and expected signed deployment head for submission |
 
 Validation, explicit publication and rollback reuse P17 operations. Preparation
 captures the observed signed head and provisioned membership, and compares the

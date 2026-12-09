@@ -2177,6 +2177,22 @@ def main(argv=None):
     if args.management_activation:
         source_paths.update((ROOT / "tools").glob("management*.py"))
         source_paths.update((ROOT / "tools/management_sql").glob("*.sql"))
+        if os.environ.get("DETECTBRIDGE_BROWSER_REQUIRED"):
+            ui = ROOT / "packages/admin-ui"
+            source_paths.update(
+                ui / name
+                for name in (
+                    "src.tsx",
+                    "JobView.tsx",
+                    "build.mjs",
+                    "admin.css",
+                    "index.html",
+                    "browser.mjs",
+                    "package.json",
+                    "dist/admin.js",
+                )
+            )
+            source_paths.add(ROOT / "package-lock.json")
     report["source_sha256"] = {
         str(path.relative_to(ROOT)): sha(path.read_bytes())
         for path in sorted(source_paths)

@@ -395,3 +395,12 @@ review found token/intent/early-error gaps that were fixed. Heavy actual worker
 qualification remains serialized and private evidence stays outside upload globs.
 The same-head search failure remains a separate diagnostic concern, not a P13
 semantic change in this PR. CI-01/PR63 stay gated on fresh native/repeatability.
+
+## P17a management API
+
+Base 36749f2 and [expectations](p17a-design.md) at 992ac4e. The metadata owner
+implemented PostgreSQL migration, concurrency and recovery. The lifecycle owner
+implemented the candidate-validation adapter. Integration owns HTTP, operator
+qualification, CI and status. Independent review covered authorization, malformed
+candidates, pagination and restart across the PostgreSQL/P15 boundary.
+[Operator guide](management-api.md).

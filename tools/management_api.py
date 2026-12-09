@@ -1,0 +1,222 @@
+"""Loopback HTTP management service and durable candidate-validation dispatcher."""
+
+import argparse
+import hmac
+import json
+import os
+import re
+import stat
+import sys
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+
+class RequestError(ValueError):
+    def __init__(self, status, code):
+        self.status = status
+        self.code = code
+
+
+def secret(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+            or not 1 <= info.st_size <= 4096
+        ):
+            raise ValueError("private_file_required")
+        return handle.read(4097).decode("ascii").rstrip("\n")
+
+
+def identifier(value):
+    try:
+        return value if value == str(uuid.UUID(value)) else None
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def object_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate_field")
+    return fields
+
+
+def make_server(store, credential, port):
+    class Handler(BaseHTTPRequestHandler):
+        server: HTTPServer
+        timeout = 5
+
+        def log_message(self, format, *args):
+            pass
+
+        def reply(self, status, payload):
+            data = json.dumps(payload, allow_nan=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(data)))
+            if status == 401:
+                self.send_header("WWW-Authenticate", "Bearer")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def send_error(self, code, message=None, explain=None):
+            self.reply(code, {"error": {"code": "http_error"}})
+
+        def header(self, name):
+            values = self.headers.get_all(name, [])
+            if len(values) > 1:
+                raise RequestError(400, "duplicate_header")
+            return values[0] if values else ""
+
+        def authorize(self):
+            token = secret(credential)
+            if not re.fullmatch("[0-9a-f]{64}", token):
+                raise ValueError("invalid_credential_file")
+            supplied = self.header("Authorization")
+            if not supplied.isascii() or not hmac.compare_digest(supplied, "Bearer " + token):
+                raise RequestError(401, "unauthorized")
+            host = f"127.0.0.1:{self.server.server_port}"
+            if self.header("Host") != host or self.header("Origin") not in ("", "http://" + host):
+                raise RequestError(403, "origin_denied")
+
+        def pagination(self, query):
+            try:
+                values = object_fields(
+                    parse_qsl(query, strict_parsing=True, keep_blank_values=True, max_num_fields=2)
+                )
+                if set(values) - {"limit", "before"} or any(
+                    not re.fullmatch(r"[1-9][0-9]{0,18}", v) for v in values.values()
+                ):
+                    raise ValueError
+                limit = int(values.get("limit", 25))
+                before = int(values["before"]) if "before" in values else None
+                if limit > 100 or (before is not None and before >= 2**63):
+                    raise ValueError
+                return limit, before
+            except ValueError:
+                raise RequestError(400, "invalid_page") from None
+
+        def submit(self):
+            key = identifier(self.header("Idempotency-Key"))
+            if not key:
+                raise RequestError(400, "invalid_idempotency_key")
+            if self.header("Content-Type").lower() != "application/json":
+                raise RequestError(415, "json_required")
+            length = self.header("Content-Length")
+            if self.header("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,10}", length):
+                raise RequestError(400, "invalid_framing")
+            if int(length) > 4096:
+                raise RequestError(413, "body_too_large")
+            data = self.rfile.read(int(length))
+            try:
+                if len(data) != int(length):
+                    raise ValueError
+                body = json.loads(data.decode("utf-8"), object_pairs_hook=object_fields)
+                if not (
+                    isinstance(body, dict)
+                    and body.keys() == {"operation", "arguments"}
+                    and body["operation"] == "validate_candidate"
+                    and isinstance(body["arguments"], dict)
+                    and body["arguments"].keys() == {"bundle_sha256"}
+                    and isinstance(body["arguments"]["bundle_sha256"], str)
+                    and re.fullmatch("[0-9a-f]{64}", body["arguments"]["bundle_sha256"])
+                ):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise RequestError(400, "invalid_request") from None
+            job, created = store.submit(body["operation"], body["arguments"], key)
+            return (202 if created else 200), job
+
+        def route(self):
+            self.authorize()
+            url = urlsplit(self.path)
+            if url.netloc or url.scheme or url.fragment:
+                raise RequestError(400, "invalid_target")
+            if self.command == "POST" and url.path == "/v1/jobs" and not url.query:
+                return self.submit()
+            if self.command == "GET":
+                if url.path in ("/v1/jobs", "/v1/audit"):
+                    page = self.pagination(url.query)
+                    read = store.list_jobs if url.path == "/v1/jobs" else store.list_audit
+                    return 200, {"items": read(*page)}
+                prefix = "/v1/jobs/"
+                if url.path.startswith(prefix) and not url.query:
+                    job_id = identifier(url.path[len(prefix) :])
+                    job = store.get_job(job_id) if job_id else None
+                    if job is not None:
+                        return 200, job
+            raise RequestError(404, "not_found")
+
+        def do_GET(self):
+            from management_store import IdempotencyConflict
+
+            try:
+                status, payload = self.route()
+            except RequestError as err:
+                status, payload = err.status, {"error": {"code": err.code}}
+            except IdempotencyConflict:
+                status, payload = 409, {"error": {"code": "idempotency_conflict"}}
+            except Exception:
+                status, payload = 503, {"error": {"code": "unavailable"}}
+            self.reply(status, payload)
+
+        do_POST = do_GET
+
+    return HTTPServer(("127.0.0.1", port), Handler)
+
+
+def main():
+    from lifecycle import Store as CandidateStore
+    from management_operation import validate_candidate
+    from management_store import Store
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dsn-file", required=True, type=Path)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("migrate")
+    serve = commands.add_parser("serve")
+    serve.add_argument("--credential-file", type=Path, required=True)
+    serve.add_argument("--port", type=int, default=8765)
+    worker = commands.add_parser("worker")
+    worker.add_argument("--root", required=True)
+    worker.add_argument("--authority", required=True)
+    worker.add_argument("--evaluator-jar", required=True)
+    worker.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    store = Store(secret(args.dsn_file))
+    store.migrate()
+    if args.command == "serve":
+        with make_server(store, args.credential_file, args.port) as server:
+            server.serve_forever()
+    if args.command == "worker":
+        candidate = CandidateStore(args.root, args.authority, args.evaluator_jar)
+
+        store.bind_candidate_store(candidate.status()["store_id"])
+
+        def execute(job_id, operation, arguments):
+            if operation != "validate_candidate":
+                raise ValueError("unknown_persisted_operation")
+            return validate_candidate(candidate, job_id, arguments["bundle_sha256"])
+
+        while True:
+            job = store.run_next(execute)
+            if args.once:
+                break
+            if job is None:
+                time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        sys.exit("management service unavailable")

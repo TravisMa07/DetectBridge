@@ -597,7 +597,10 @@ if __name__ == "__main__":
         output.write(f"integration={str(needs_integration([p for p in paths if p])).lower()}\n")
         output.write(f"historical={str(needs_historical([p for p in paths if p])).lower()}\n")
         output.write(f"activation={str(needs_activation([p for p in paths if p])).lower()}\n")
-        output.write(f"lifecycle={str(needs_lifecycle([p for p in paths if p])).lower()}\n")
+        management = any(
+            p.startswith(("tools/management", "tools/tests/test_management")) for p in paths
+        )
+        output.write(f"lifecycle={str(needs_lifecycle(paths) or management).lower()}\n")
         output.write(f"maintenance={str(needs_maintenance([p for p in paths if p])).lower()}\n")
         output.write(f"current={str(needs_current([p for p in paths if p])).lower()}\n")
         output.write(f"archive={str(needs_archive([p for p in paths if p])).lower()}\n")

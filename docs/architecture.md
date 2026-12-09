@@ -326,3 +326,8 @@ independent consumer/acknowledged-failure boundary. Its [owning design](ci-02-de
 preserves Admin operations, waits, exceptions and source commit/accounting rules;
 [qualification](ci-02-ledger.md) does not establish the old native cause or a
 behavioral correction. No architecture decision is changed.
+
+P17a implements the A05–A08 local single-administrator boundary for candidate
+validation. PostgreSQL holds job and audit metadata. P15 retains authority over
+validation results. The [owning design](p17a-design.md) records retry and
+migration semantics and the pending activation and replay scope.

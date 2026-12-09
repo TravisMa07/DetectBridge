@@ -60,3 +60,13 @@ requires comparing API state to these authorities during partial and failed runs
   Unknown later schemas block startup. Descending keyset pages exclude the cursor.
 
 These cases derive from A05–A08, issue 17 and the P15 journal contract.
+
+## Implementation details
+
+The first worker records its lifecycle store UUID in PostgreSQL. Restart against
+a different UUID stops before dispatch. The P15 compiler packet includes its
+original lockfile bytes and remains pinned by historical replay. The packet
+builder reads that lock from deploy/lifecycle-validator while still checking
+the shared compiler dependency export. It prunes the management-only database
+client. The original expected packet digest is recorded in the
+[P15b2 expectations](p15b2-expectations.md).

@@ -43,3 +43,22 @@ its data accordingly and preserve the separation between deployments. Opening
 a timeline, reading an event, inspecting a replay or choosing a reviewed plan
 should not require reading a content hash. Retain full identities on demand
 and preserve the exact selected digest for every operation.
+
+## Owner review — why a rule matched
+
+For the retained five-record Linux audit event, show the original A rule title
+and explain that its Image selection requires the executable to equal
+`/usr/bin/whoami`. The event's `process.executable` is `/usr/bin/whoami`.
+The separate B rule with the same title and ID selects `/bin/false`. Its
+condition must never appear as the reason for the recorded A detection.
+For the Windows A case the selected User is Alice; B selects Bob. Display
+the actual field used by the frozen plan, independent of other user names
+in the original XML. These predictions come from the
+[reviewed rule fixtures](../contracts/lifecycle-runtime/v1/fixtures/rules).
+
+Show the recorded outcome separately from conditions and values reconstructed
+from the original rule and event. Preserve grouping, alternatives, negation
+and match semantics wherever the explanation includes them. A missing rule,
+unavailable field, compact aggregate or search projection alone cannot establish
+which predicate fired. Keep the detection and identify the available evidence
+in those cases. Full identities remain available in technical details.

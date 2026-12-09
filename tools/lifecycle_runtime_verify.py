@@ -2114,15 +2114,22 @@ def main(argv=None):
         choices=("valid", "invalid-signature"),
         help="Frozen signed-ACK mechanics only; never a worker/full gate",
     )
+    parser.add_argument("--management-activation", action="store_true")
     parser.add_argument("--runtime-sha256")
     parser.add_argument("--probe-sha256")
     args = parser.parse_args(argv)
     if os.environ.get("DETECTBRIDGE_ACTIVATION_REQUIRED") == "1" and (
-        args.scenario_group != "all" or args.ack_backlog_mechanics
+        args.scenario_group != "all" or args.ack_backlog_mechanics or args.management_activation
     ):
         parser.error("required activation qualification must execute --scenario-group all")
+    if args.management_activation and (args.ack_backlog_mechanics or args.scenario_group != "all"):
+        parser.error("select a single qualification mode")
     attempt = uuid.uuid4().hex
-    reports = ROOT / ".cache/lifecycle-runtime-qualification"
+    reports = ROOT / (
+        ".cache/management-activation-qualification"
+        if args.management_activation
+        else ".cache/lifecycle-runtime-qualification"
+    )
     folder = reports / "attempts" / attempt
     folder.mkdir(parents=True)
     work = ROOT / ".cache/lifecycle-runtime-work" / attempt
@@ -2131,11 +2138,13 @@ def main(argv=None):
         version="1.0.0",
         status="failed",
         full_gate=False,
-        scenario_group="ack-backlog-mechanics"
+        scenario_group="management-activation"
+        if args.management_activation
+        else "ack-backlog-mechanics"
         if args.ack_backlog_mechanics
         else args.scenario_group,
         selected_required_scenarios=[]
-        if args.ack_backlog_mechanics
+        if args.ack_backlog_mechanics or args.management_activation
         else list(SCENARIO_GROUPS[args.scenario_group]),
         result_interpretation="Focused partial_passed qualifies only selected bounded cases; default all14 remains mandatory for the full gate",
         scope="P15b1 synthetic local worker runtime; no P15b2 archive/replay, recorded completeness, throughput or HA claim",
@@ -2165,6 +2174,9 @@ def main(argv=None):
         *[path for path in (ROOT / "packages/lifecycle-job/src").rglob("*") if path.is_file()],
         *[path for path in (ROOT / "contracts/lifecycle-runtime/v1").rglob("*") if path.is_file()],
     }
+    if args.management_activation:
+        source_paths.update((ROOT / "tools").glob("management*.py"))
+        source_paths.update((ROOT / "tools/management_sql").glob("*.sql"))
     report["source_sha256"] = {
         str(path.relative_to(ROOT)): sha(path.read_bytes())
         for path in sorted(source_paths)
@@ -2291,7 +2303,20 @@ def main(argv=None):
             }
         qualification = Qualification(folder, runtime, bundles, store, args.probe_jar)
         report["phase"] = "runtime_cases"
-        if args.ack_backlog_mechanics:
+        if args.management_activation:
+            from management_activation_verify import run as qualify_management
+            from management_qualification import management_harness
+
+            with management_harness(store, runtime_root=runtime.root) as harness:
+                report["management_activation"] = qualify_management(qualification, harness)
+            report.update(
+                status="management_passed",
+                phase="complete",
+                full_gate=False,
+                scope="P17 authenticated activation/rollback on two synthetic runtime workers",
+                result_interpretation="Management observations compared to actual P15 controller evidence",
+            )
+        elif args.ack_backlog_mechanics:
             from lifecycle_ack_backlog import run as run_mechanics
 
             report["ack_backlog_mechanics"] = run_mechanics(
@@ -2438,6 +2463,7 @@ def main(argv=None):
         if (
             report["status"] in ("passed", "partial_passed")
             or (args.ack_backlog_mechanics and report["status"] == "mechanics_passed")
+            or (args.management_activation and report["status"] == "management_passed")
         )
         else 1
     )

@@ -370,7 +370,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 ### P17 — Authenticated management API
 
 - In progress. [P17a](p17a-design.md) owns the authenticated validation workflow
-  and PostgreSQL migrations. P17b owns signed activation, convergence and isolated replay jobs.
+  and PostgreSQL migrations. [P17b](p17b-design.md) implements signed activation,
+  rollback, convergence observations and isolated historical/current replay jobs.
 
 - Depends on: P15, P16.
 - Deliver: modular versioned API, persistent metadata, authenticated administration,

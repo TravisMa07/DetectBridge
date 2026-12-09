@@ -1,6 +1,7 @@
-"""Loopback HTTP management service and durable candidate-validation dispatcher."""
+"""Loopback HTTP management service and durable lifecycle job dispatcher."""
 
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -46,6 +47,53 @@ def object_fields(pairs):
     if len(fields) != len(pairs):
         raise ValueError("duplicate_field")
     return fields
+
+
+def valid_job(body):
+    if not isinstance(body, dict) or body.keys() != {"operation", "arguments"}:
+        return False
+    operation, args = body["operation"], body["arguments"]
+    if not isinstance(args, dict) or not isinstance(operation, str):
+        return False
+    if operation in ("activate", "rollback"):
+        from management_activation import validate_arguments
+
+        return validate_arguments(operation, args)
+    if operation == "replay":
+        key = "request_sha256"
+        if args.keys() != {"mode", key} or args["mode"] not in ("historical", "current"):
+            return False
+    elif operation == "validate_candidate" and args.keys() == {"bundle_sha256"}:
+        key = "bundle_sha256"
+    else:
+        return False
+    return isinstance(args[key], str) and bool(re.fullmatch("[0-9a-f]{64}", args[key]))
+
+
+def replay_settings(path):
+    from management_replay import ReplayConfig
+
+    raw = json.loads(secret(path), object_pairs_hook=object_fields)
+    paths = ("archive", "workspace", "requests", "reader", "historical_jar", "current_jar")
+    if (
+        not isinstance(raw, dict)
+        or set(raw) != {*paths, "reader_sha256"}
+        or not isinstance(raw["reader_sha256"], str)
+        or not re.fullmatch("[0-9a-f]{64}", raw["reader_sha256"])
+    ):
+        raise ValueError("invalid_replay_configuration")
+    for name in paths:
+        value = raw[name]
+        if (
+            not isinstance(value, str)
+            or not Path(value).is_absolute()
+            or str(Path(value).resolve()) != value
+        ):
+            raise ValueError("invalid_replay_path")
+    binding = hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
+    return ReplayConfig(
+        **{k: Path(raw[k]) for k in paths}, reader_sha256=raw["reader_sha256"]
+    ), binding
 
 
 def make_server(store, credential, port):
@@ -121,15 +169,7 @@ def make_server(store, credential, port):
                 if len(data) != int(length):
                     raise ValueError
                 body = json.loads(data.decode("utf-8"), object_pairs_hook=object_fields)
-                if not (
-                    isinstance(body, dict)
-                    and body.keys() == {"operation", "arguments"}
-                    and body["operation"] == "validate_candidate"
-                    and isinstance(body["arguments"], dict)
-                    and body["arguments"].keys() == {"bundle_sha256"}
-                    and isinstance(body["arguments"]["bundle_sha256"], str)
-                    and re.fullmatch("[0-9a-f]{64}", body["arguments"]["bundle_sha256"])
-                ):
+                if not valid_job(body):
                     raise ValueError
             except (ValueError, RecursionError):
                 raise RequestError(400, "invalid_request") from None
@@ -190,6 +230,8 @@ def main():
     worker.add_argument("--root", required=True)
     worker.add_argument("--authority", required=True)
     worker.add_argument("--evaluator-jar", required=True)
+    worker.add_argument("--runtime-root", type=Path)
+    worker.add_argument("--replay-config", type=Path)
     worker.add_argument("--once", action="store_true")
     args = parser.parse_args()
     store = Store(secret(args.dsn_file))
@@ -202,13 +244,39 @@ def main():
 
         store.bind_candidate_store(candidate.status()["store_id"])
 
-        def execute(job_id, operation, arguments):
-            if operation != "validate_candidate":
-                raise ValueError("unknown_persisted_operation")
-            return validate_candidate(candidate, job_id, arguments["bundle_sha256"])
+        operations = ["validate_candidate"]
+        if args.runtime_root:
+            from management_activation import activation_binding
+
+            store.bind_worker_config("activation", activation_binding(args.runtime_root))
+            operations.extend(["activate", "rollback"])
+        replay_config = None
+        if args.replay_config:
+            replay_config, binding = replay_settings(args.replay_config)
+            store.bind_worker_config("replay", binding)
+            operations.append("replay")
+
+        def execute(job_id, operation, arguments, report_progress):
+            if operation == "validate_candidate":
+                return validate_candidate(candidate, job_id, arguments["bundle_sha256"])
+            if operation == "replay" and replay_config is not None:
+                from management_replay import run_replay
+
+                return run_replay(
+                    replay_config,
+                    job_id,
+                    arguments,
+                    report_progress,
+                    previous_checkpoint=store.replay_checkpoint(job_id),
+                )
+            if operation in ("activate", "rollback") and args.runtime_root:
+                from management_activation import advance_activation
+
+                return advance_activation(candidate, args.runtime_root, operation, arguments)
+            raise ValueError("unknown_persisted_operation")
 
         while True:
-            job = store.run_next(execute)
+            job = store.run_next(execute, with_progress=True, operations=operations)
             if args.once:
                 break
             if job is None:

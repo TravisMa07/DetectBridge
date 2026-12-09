@@ -1,4 +1,4 @@
-# Operate the P17a local management API
+# Operate the local management API
 
 Install the management client with the project bootstrap. For an existing
 checkout, run the following after syncing the root environment. The root
@@ -62,6 +62,96 @@ An unavailable validator or journal stops the worker with a generic error. Repai
 the private deployment and restart. Stop both processes for a coordinated backup.
 Release-grade backup and restore qualification is due at P21.
 
-The [frozen cases](p17a-design.md) describe the P17b activation and replay scope.
+The [P17a contract](p17a-design.md) describes candidate validation.
 The [worker guide](worker-activation.md) identifies the signed acknowledgment
 evidence required for convergence.
+
+## Signed activation and rollback
+
+Run the P17b worker with the P17a arguments above and add
+`--runtime-root "$DEPLOYMENT"` for an initialized P15 controller. Use one
+dedicated management database per deployment. The worker checks the candidate
+store UUID and binds the controller's verified deployment, authority key, Kafka
+cluster/topics and executable profile before dispatch. Restart using those same
+bindings. A worker claims only the operations its local configuration supports.
+
+Prepare and stage the candidate using the [P15 lifecycle guide](rule-lifecycle.md).
+Obtain the proposal's request UUID from the preparation result and the effective
+revision and command digest from the [controller](worker-activation.md). For a
+fresh deployment, set expected_revision to zero and expected_command_sha256 to
+null. Submit the following shape with the same authentication and idempotency
+headers as validation. Substitute actual UUIDs and head values.
+
+```json
+{
+  "operation": "activate",
+  "arguments": {
+    "deployment_id": "71500000-0000-4000-8000-000000000001",
+    "proposal_id": "71500000-0000-4000-8000-000000000002",
+    "expected_revision": 0,
+    "expected_command_sha256": null
+  }
+}
+```
+
+The first activation uses provisioned worker registrations. Later activations
+preserve signed membership and assigned runs. Use a P15 rollback proposal and
+operation rollback to select an earlier published compatible bundle at a new
+revision. Stale expected heads fail the job. Retry a timed-out POST with its
+original key before requesting another action.
+
+GET /v1/jobs/{id} returns the last durable progress observation. Check its
+revision, command digest and per-worker durable and rejected flags. A queued job
+has no controller proof. A running job can have a published command with
+pending or partial acknowledgments. Success requires durable acknowledgments
+for the intended command from every participating incarnation. A superseded
+command or a rejected worker leaves a failed job. A completed job describes
+the command when observed. Later activations have their own history.
+
+## Isolated archive replay
+
+Configure the worker with `--replay-config "$PRIVATE/replay.json"`. Use a
+mode-0600 JSON file with these seven fields. Replace example paths with absolute
+canonical paths on the worker and use the actual pinned reader digest.
+
+```json
+{
+  "archive": "/private/deployment/archive",
+  "workspace": "/private/deployment/replays",
+  "requests": "/private/deployment/selections",
+  "reader": "/private/artifacts/lifecycle-archive.jar",
+  "reader_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "historical_jar": "/private/artifacts/historical-replay.jar",
+  "current_jar": "/private/artifacts/current-replay.jar"
+}
+```
+
+Keep the three data directories disjoint and the artifacts outside them. In the
+mode-0700 requests directory install a private, regular file named
+`<sha256>.json`. Hash the exact file bytes including any trailing newline.
+Use the existing [P15b2 selection format](p15b2-replay.md) to specify original
+worker/run, physical input/output references and audit membership. Current mode
+also requires an explicit bundle and schedule. Submit operation replay with
+arguments mode (historical or current) and request_sha256. The worker verifies
+the request digest, mode and structure before starting the isolated executor.
+
+The job UUID is the replay run UUID. Inspect committed_units and total_units
+under progress and the final executor receipt under result. Current mode counts
+schedule steps. Historical mode counts selected units. Result files stay in
+the private workspace under runs/{job UUID}. Interrupted work can be recovered
+by restarting the same configured worker. Preserve the database, archive prefix,
+request, exact artifacts and workspace together. A corrupt or incompatible
+prefix fails verification. The archive and live worker outputs stay separate
+from the derived replay files.
+
+## Upgrade and dispatch behavior
+
+Stop P17a processes before starting P17b. Schema 3 retains schema 2 jobs,
+idempotency keys, candidate-store binding and audit. An older binary refuses the
+newer schema. A worker without optional runtime or replay configuration continues
+to serve validation. Jobs for a missing capability remain queued until a worker
+with that configuration runs. Pending activation observations release the
+dispatcher between polls. A running replay holds the dispatcher until that
+attempt ends. Uncertain infrastructure failures stop the worker and leave the
+job recoverable. The job's attempts and its last confirmed progress remain
+available through the API.

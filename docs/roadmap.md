@@ -284,8 +284,9 @@ is recorded in the acceptance map; P13 acceptance is not implied.
 On 2026-11-27, #61 and #65 were merged at `3fe77bbf570e59521633a218288f2144e2159113`.
 The [main push run 46098720010](https://github.com/TravisMa07/DetectBridge/actions/runs/46098720010) passed all 20 applicable jobs on that commit,
 including activation, search, archive, both replay modes, maintenance and required-checks.
-CI-02 #64 remains open for the original search failure. Preserve the first sanitized
-failure artifact on recurrence. Its cause remains unknown.
+[CI-02 closed on December 9](https://github.com/TravisMa07/DetectBridge/issues/64#issuecomment-7541216216).
+The native regression verified a later measured stale policy read. The original
+restoration failure lacks a readback trace and its cause remains unknown.
 
 ### Historical CI integration status — 2026-11-20
 
@@ -352,7 +353,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P16 — Failure and preservation qualification
 
-- In progress. The [P16 handoff](p15-closeout-p16-handoff.md) records the acceptance boundary and fault matrix.
+- Done for the bounded single-host profile. The [dated closeout](https://github.com/TravisMa07/DetectBridge/issues/16#issuecomment-7539822204)
+  records 13 physical inputs accounted for on ARM64 and AMD64 and the merged-main check.
 
 - Depends on: P14, P15.
 - Deliver: recovery scenarios, backpressure, late-evidence association,
@@ -366,6 +368,10 @@ Historical CI-01 snapshot (superseded by integration status above):
 ## M6 — Operator experience
 
 ### P17 — Authenticated management API
+
+- In progress. [P17a](p17a-design.md) owns the authenticated validation workflow
+  and PostgreSQL migrations. [P17b](p17b-design.md) implements signed activation,
+  rollback, convergence observations and isolated historical/current replay jobs.
 
 - Depends on: P15, P16.
 - Deliver: modular versioned API, persistent metadata, authenticated administration,

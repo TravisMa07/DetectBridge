@@ -1,4 +1,4 @@
-# P10–P16 implementation ledger
+# P10–P17 implementation ledger
 
 ## P15 closeout and P16 ownership
 
@@ -11,8 +11,9 @@ and remaining operating limits. The [P16 evidence ledger](p16-ledger.md) records
 On 2026-11-27, #61 and #65 were merged at `3fe77bbf570e59521633a218288f2144e2159113`.
 The [main push run 46098720010](https://github.com/TravisMa07/DetectBridge/actions/runs/46098720010) passed all 20 applicable jobs on that commit,
 including activation, search, archive, both replay modes, maintenance and required-checks.
-CI-02 #64 remains open for the original search failure. Preserve the first sanitized
-failure artifact on recurrence. Its cause remains unknown.
+[CI-02 closed on December 9](https://github.com/TravisMa07/DetectBridge/issues/64#issuecomment-7541216216)
+after regression and native qualification of the measured stale read. The original
+failure lacked a readback trace and its cause remains unknown.
 
 The [P15b2 qualification ledger](p15b2-ledger.md) tracks the lifecycle archive
 and replay work on the independently frozen design and expectations.
@@ -395,3 +396,26 @@ review found token/intent/early-error gaps that were fixed. Heavy actual worker
 qualification remains serialized and private evidence stays outside upload globs.
 The same-head search failure remains a separate diagnostic concern, not a P13
 semantic change in this PR. CI-01/PR63 stay gated on fresh native/repeatability.
+
+## P17a management API
+
+Base 36749f2 and [expectations](p17a-design.md) at 992ac4e. The metadata owner
+implemented PostgreSQL migration, concurrency and recovery. The lifecycle owner
+implemented the candidate-validation adapter. Integration owns HTTP, operator
+qualification, CI and status. Independent review covered authorization, malformed
+candidates, pagination and restart across the PostgreSQL/P15 boundary.
+[Operator guide](management-api.md).
+
+The [P17a ledger](p17a-ledger.md) records local results, failures and open gates.
+
+## P17b management jobs
+
+Stacked on P17a a248349 with owner authorization. The [design and expectations](p17b-design.md)
+were frozen at 18df1f9 before implementation. Activation and archive replay
+owners implemented their operation adapters and actual runtime qualifications.
+The storage owner implemented schema 3 and fair redispatch. Integration owns
+the authenticated routes, worker configuration, CI and qualification harness.
+The independent reviewer inspected authorization, retries and authority boundaries.
+
+The [P17b ledger](p17b-ledger.md) attributes runtime and repository checks and
+records the owner and integration gates.

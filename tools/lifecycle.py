@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import lifecycle_validation as validation
+from detection_mapping import require_schema
 
 MIB = 1024 * 1024
 STORE_BYTES = 512 * MIB
@@ -594,12 +595,11 @@ class Store:
                 temporary = self.root / ".temporary" / ("test-" + uuid.uuid4().hex)
                 temporary.mkdir(mode=0o700)
                 try:
-                    validation.validate_plan(
-                        read(
-                            self.root / "bundles" / request["bundle_sha256"] / "plan.json", 4 * MIB
-                        ),
-                        temporary,
+                    plan_bytes = read(
+                        self.root / "bundles" / request["bundle_sha256"] / "plan.json", 4 * MIB
                     )
+                    require_schema("plan", validation.decode(plan_bytes))
+                    validation.validate_plan(plan_bytes, temporary)
                 finally:
                     shutil.rmtree(temporary)
                     sync_directory(self.root / ".temporary")

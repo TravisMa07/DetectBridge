@@ -6,7 +6,8 @@
         "main",
         "fix/ci-gradle-cache-fanout",
         "feat/p14c1-current-replay",
-        "feat/p15b-worker-activation"
+        "feat/p15b-worker-activation",
+        "feat/p17-management-api"
       ]
     },
     "push": {
@@ -131,7 +132,7 @@
           "run": "python3 -m pip install uv==0.13.6"
         },
         {
-          "run": "uv sync --locked\nnpm install --prefix .cache/npm --ignore-scripts npm@11.19.0\nnode .cache/npm/node_modules/npm/bin/npm-cli.js ci --ignore-scripts\nuv run --locked python tools/install_hygiene.py"
+          "run": "uv sync --locked\nuv pip install --python .venv/bin/python --require-hashes -r deploy/management/requirements.txt\nnpm install --prefix .cache/npm --ignore-scripts npm@11.19.0\nnode .cache/npm/node_modules/npm/bin/npm-cli.js ci --ignore-scripts\nuv run --locked python tools/install_hygiene.py"
         },
         {
           "run": "uv run --locked python tools/dev.py check"
@@ -1404,6 +1405,14 @@
           "run": "uv run --locked python tools/lifecycle_verify.py"
         },
         {
+          "name": "Qualify authenticated management with PostgreSQL and pinned evaluator",
+          "shell": "bash",
+          "run": "bash tools/management_test_postgres.sh uv run --locked python -m unittest discover -s tools/tests -p 'test_management*.py'",
+          "env": {
+            "DETECTBRIDGE_LIFECYCLE_REQUIRED": "1"
+          }
+        },
+        {
           "name": "Retain synthetic lifecycle qualification evidence",
           "if": "${{ always() }}",
           "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
@@ -1479,6 +1488,23 @@
             "DETECTBRIDGE_ACTIVATION_REQUIRED": "1"
           },
           "run": "uv run --locked python tools/lifecycle_runtime_verify.py"
+        },
+        {
+          "name": "Qualify authenticated signed activation and rollback",
+          "run": "bash tools/management_test_postgres.sh uv run --locked python tools/lifecycle_runtime_verify.py --management-activation",
+          "id": "management-qualification"
+        },
+        {
+          "name": "Retain bounded management qualification summary",
+          "if": "${{ always() && steps.management-qualification.outcome != 'skipped' }}",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "management-activation",
+            "path": ".cache/management-activation-qualification/summary.json",
+            "include-hidden-files": true,
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
         },
         {
           "name": "Retain public synthetic activation qualification evidence",
@@ -1579,7 +1605,7 @@
     },
     "lifecycle-archive-verification": {
       "runs-on": "ubuntu-24.04",
-      "timeout-minutes": 60,
+      "timeout-minutes": 80,
       "needs": [
         "classify-changes",
         "toolchain-verification"
@@ -1644,6 +1670,23 @@
           "with": {
             "name": "p15b2-lifecycle-archive",
             "path": ".cache/lifecycle-archive-qualification/latest.json\n.cache/lifecycle-archive-qualification/attempts/*/summary.json\n.cache/lifecycle-archive-qualification/attempts/*/sources.json",
+            "include-hidden-files": true,
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
+        },
+        {
+          "name": "Qualify authenticated isolated historical and current replay",
+          "run": "bash tools/management_test_postgres.sh uv run --locked python tools/management_replay_verify.py",
+          "id": "management-qualification"
+        },
+        {
+          "name": "Retain bounded management qualification summary",
+          "if": "${{ always() && steps.management-qualification.outcome != 'skipped' }}",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "management-replay",
+            "path": ".cache/management-replay-qualification/latest.json",
             "include-hidden-files": true,
             "if-no-files-found": "error",
             "retention-days": 7

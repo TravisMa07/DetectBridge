@@ -172,3 +172,11 @@ artifact/checksum, fresh advisory scan or remediation of the existing image
 finding is claimed. The job retains project LICENSE/ECS-NOTICE and merged upstream
 notices. Original synthetic qualification inputs are Apache-2.0; local registered
 objects retain their own provenance/terms and never enter Git or published images.
+
+## PostgreSQL administration
+
+The management client uses Psycopg and its binary distribution, both version
+3.3.10. Their wheel metadata declares LGPL-3.0-only. The management requirements file retains
+distribution hashes. The native management test pulls the official PostgreSQL
+17 Bookworm image by manifest digest. Release packaging and the notices for
+bundled native libraries remain part of the P21 artifact review.

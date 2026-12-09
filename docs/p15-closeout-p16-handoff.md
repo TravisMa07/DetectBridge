@@ -37,7 +37,9 @@ loss, HA, indefinite outages and throughput remain outside this acceptance.
 
 ## P16 delivery size
 
-Plan **two P16 PRs**. There is a concrete boundary between changing admission
+Deliver the two work packages below in **one P16 PR**. The existing two-worker
+archive harness can drive both the admission change and the combined fault
+qualification in one deployment. There is a concrete boundary between changing admission
 and qualifying its behavior. On the verified base, `Transport.publish` verifies
 the destination and resumes from its producer receipts. `Runtime.admit` checks
 local controller space before publishing. `Runtime.topic_status` and managed archive
@@ -56,12 +58,10 @@ would miss that gap in normal operation.
 2. **P16b — combined faults, operating procedure and acceptance.** Use the
    integrated P16a control in real combined failures, prove late evidence and
    replay isolation, execute the operator runbook, and publish the cross-platform
-   requirement-to-evidence map. Keep all scenarios together in this PR. Reuse
+   requirement-to-evidence map. Keep all scenarios together in this work package. Reuse
    a deployment where attribution permits, and isolate destructive pressure tests.
 
-If discovery proves an existing control already enforces the entire agreed
-envelope, demonstrate it through the actual publisher and combine both pieces
-in one qualification PR. Normally use one pre-implementation design/expectation
+Use the [operator procedure](p16-preservation.md) to reproduce the combined run. Normally use one pre-implementation design/expectation
 freeze, one implementation/test commit and one consolidated evidence commit
 per bounded PR. Keep P17 API/UI and P20 capacity work separate. Discuss any
 change to the accepted Kafka acknowledgment boundary, retention ownership or

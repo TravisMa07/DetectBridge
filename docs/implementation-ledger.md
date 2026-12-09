@@ -4,7 +4,7 @@
 
 P15 was accepted on December 8, 2026. [Disposition](p15-acceptance.md) and
 [P16 handoff](p15-closeout-p16-handoff.md) identify the exact base, scope
-and remaining operating limits. P16 owns combined faults and accounting.
+and remaining operating limits. The [P16 evidence ledger](p16-ledger.md) records combined faults and accounting.
 
 ## Merged-main reconciliation
 

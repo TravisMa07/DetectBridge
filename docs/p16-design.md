@@ -36,7 +36,10 @@ inputs. Exceeding either cap stops input while drain remains available.
 For this bounded pilot, require available broker data-volume space and archive
 space after reserving 8 MiB per outstanding physical slot plus eight slots per
 proposed input. Withhold the archive's 128 MiB reserve on both volumes. Enforce
-the 2 GiB archive cap as well. This is an admission margin for a finite tested
+the operator's ordinary archive cap (128 MiB through 2 GiB) as well.
+The combined qualification uses the drained initial archive size plus 320 MiB,
+six input slots and 64 total slots. This puts the first five inputs exactly at
+the byte boundary. A separate four-slot development run used a 384 MiB cap. This is an admission margin for a finite tested
 workload. Worker-generated records can continue while producers are stopped.
 Pin the tested rate/record count, outage duration and resulting high-water marks
 in the ledger. Always recheck the physical evidence before resuming. A source
@@ -54,6 +57,7 @@ archive bytes cover it. An earliest position beyond the durable head is a gap.
 | Late member after closure | Original output/manifest hash stays fixed. Require a new preservation link to the original group and exact late member, retrievable for isolated replay. |
 | Archive interrupted after publication before Kafka commit | After restart the archive can be ahead of its group commit. Preserve the durable prefix, reconcile offsets, drain and compare all accepted coordinates. |
 
+The [operator runbook](p16-preservation.md) covers registration and recovery.
 The [handoff](p15-closeout-p16-handoff.md) owns P16b combined qualification and
 operator acceptance. The [P15 scope](p15-acceptance.md) fixes the retained
 platform limits. The design adds no automatic retention deletion or distributed

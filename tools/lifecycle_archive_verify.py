@@ -35,7 +35,6 @@ from lifecycle_runtime_cases import (
 )
 from lifecycle_runtime_verify import Qualification, stage_candidates
 
-REPORTS = ROOT / ".cache/lifecycle-archive-qualification"
 JARS = {
     k: ROOT / "packages" / module / "build/libs" / name
     for k, module, name in (
@@ -617,7 +616,7 @@ class QualificationRuntime(Runtime):
         return self._network_definition(super()._worker_compose(worker), index)
 
 
-def actual(report, folder, work):
+def actual(report, folder, work, profile=None):
     from build_worker_validator import build
     from transport import java_env
 
@@ -697,6 +696,9 @@ def actual(report, folder, work):
                 key: value[key] for key in ("Id", "RepoDigests", "Architecture", "Os")
             }
         qual = ArchiveQualification(folder, runtime, bundles, store, JARS["probe"])
+        if profile:
+            profile(qual, work, validator["artifact"], report)
+            return
         qual.run_core(report)
         report["phase"] = "archive_and_recover"
         capture_work = work / "capture"
@@ -742,11 +744,13 @@ def actual(report, folder, work):
         raise ValueError("lifecycle_archive_s12_accepted")
 
 
-def main():
+def main(profile=None):
+    name = "lifecycle-preservation" if profile else "lifecycle-archive"
+    reports = ROOT / ".cache" / (name + "-qualification")
     attempt = uuid.uuid4().hex
-    folder = REPORTS / "attempts" / attempt
+    folder = reports / "attempts" / attempt
     folder.mkdir(mode=0o700, parents=True)
-    work = ROOT / ".cache/lifecycle-archive-work" / attempt
+    work = ROOT / ".cache" / (name + "-work") / attempt
     work.mkdir(mode=0o700, parents=True)
     report: dict[str, Any] = dict(
         attempt=attempt,
@@ -756,7 +760,9 @@ def main():
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
         host=platform.platform(),
-        scope="public synthetic two-worker archive and replay",
+        scope="registered single-host preservation"
+        if profile
+        else "public synthetic two-worker archive and replay",
     )
     try:
         files = subprocess.check_output(
@@ -770,7 +776,7 @@ def main():
         write(folder / "sources.json", sources)
         report["source_manifest_sha256"] = file_hash(folder / "sources.json")
         report["dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
-        actual(report, folder, work)
+        actual(report, folder, work, profile)
         report.update(status="passed", phase="complete")
     except Exception as error:
         report["exception_class"] = type(error).__name__
@@ -779,7 +785,7 @@ def main():
         (work / "private-traceback.txt").write_text(traceback.format_exc())
     finally:
         write(folder / "summary.json", report)
-        write(REPORTS / "latest.json", report)
+        write(reports / "latest.json", report)
         print(
             json.dumps(
                 {key: report.get(key) for key in ("attempt", "status", "phase", "category")}

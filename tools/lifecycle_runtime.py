@@ -514,6 +514,8 @@ class Runtime:
             broker=None,
             jobs={},
             admissions=0,
+            preservation=None,
+            input_receipt_heads={},
             qualification_batches={},
         )
         head = checked(self.root / "head.json")
@@ -647,6 +649,12 @@ class Runtime:
             self.state["ack_cursor"] = value["next_offset"]
         elif kind in ("start", "stop", "launch"):
             self.state["jobs"][value["worker_id"]] = value
+        elif kind == "preservation":
+            from lifecycle_preservation import validate
+
+            validate(value)
+            require(self.state["preservation"] is None, "preservation_registration_changed")
+            self.state["preservation"] = value
         elif kind == "injection":
             pass
         elif kind == "qualification_batch_intent":
@@ -714,6 +722,12 @@ class Runtime:
                     "qualification_batch_admit_order",
                 )
                 batch["admitted"].append(digest)
+            # Preserve uncertainty across restarts, including on first opting in.
+            receipt = value["receipt"]
+            heads = self.state["input_receipt_heads"]
+            topic = receipt["topic"]
+            expected = heads.get(topic, 0)
+            heads[topic] = expected + 1 if expected == receipt["offset"] else None
             self.state["admissions"] += 1
         else:
             raise RuntimeError("lifecycle_runtime_unknown_record")
@@ -2012,6 +2026,10 @@ class Runtime:
         """Trusted low-level qualifier/admin helper; never invoked from imported content."""
         with self._locked():
             self._load()
+            require(
+                not self.state.get("preservation") or (args and args[0] in ("inspect", "drain")),
+                "preservation_raw_helper",
+            )
             return self._network(*args, timeout=timeout)
 
     @artifact_preparation.invalidate_on_error
@@ -2939,6 +2957,51 @@ class Runtime:
             status="replacement_registered_locally_requires_signed_membership_before_fresh_work",
         )
 
+    def register_preservation(self, archive, input_slots, total_slots, archive_cap=2048 * MIB):
+        from lifecycle_preservation import archive_view, observe
+
+        with self._locked():
+            self._load()
+            path = local.path_safe(archive)
+            _, info = archive_view(self, path)
+            profile = dict(
+                version="preservation/1",
+                archive=str(path),
+                binding=info["binding_sha256"],
+                input_slots=input_slots,
+                total_slots=total_slots,
+                archive_cap=archive_cap,
+            )
+            prior = self.state["preservation"]
+            require(prior is None or prior == profile, "preservation_registration_changed")
+            observe(self, profile, 0)
+            if prior is None:
+                self._append("preservation", profile)
+            return profile
+
+    def preservation_originals(self):
+        from lifecycle_preservation import inspect_originals
+
+        with self._locked():
+            self._load()
+            return inspect_originals(self)
+
+    def preservation_status(self, count=1):
+        from lifecycle_preservation import observe
+
+        with self._locked():
+            self._load()
+            require(self.state["preservation"] is not None, "preservation_registration_required")
+            return observe(self, self.state["preservation"], count)
+
+    def _guard_admission(self, count):
+        from lifecycle_preservation import observe
+
+        profile = self.state.get("preservation")
+        if profile is not None:
+            result = observe(self, profile, count)
+            require(result["allowed"], "preservation_stop_" + "_".join(result["reasons"]))
+
     def _qualification_admission_allowed(self, worker_id):
         require(
             not any(
@@ -3286,6 +3349,7 @@ class Runtime:
         with self._locked():
             self._load()
             self._qualification_admission_allowed(worker_id)
+            self._guard_admission(len(rows))
             require(self.config.get("qualification_sha256") is not None, "probe_not_registered")
             worker = self.state["workers"].get(worker_id)
             require(
@@ -3428,6 +3492,7 @@ class Runtime:
         with self._locked():
             self._load()
             self._qualification_admission_allowed(worker_id)
+            self._guard_admission(len(rows))
             worker = self.state["workers"].get(worker_id)
             require(
                 worker is not None
@@ -3530,6 +3595,9 @@ def main():
             "publish",
             "start",
             "admit",
+            "register-preservation",
+            "preservation-status",
+            "preservation-originals",
             "observe",
             "stop",
             "checkpoint",
@@ -3559,6 +3627,11 @@ def main():
     parser.add_argument("--rows", type=Path)
     parser.add_argument("--start-offset", type=int, default=0)
     parser.add_argument("--limit", type=int, default=16)
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--input-slots", type=int, default=16)
+    parser.add_argument("--total-slots", type=int, default=128)
+    parser.add_argument("--archive-cap", type=int, default=2048 * MIB)
+    parser.add_argument("--proposed", type=int, default=1)
     args = parser.parse_args()
     try:
         if args.operation == "init":
@@ -3592,6 +3665,15 @@ def main():
             runtime = Runtime(args.root)
             if args.operation == "status":
                 result = runtime.status()
+            elif args.operation == "register-preservation":
+                require(args.archive is not None, "preservation_archive_required")
+                result = runtime.register_preservation(
+                    args.archive, args.input_slots, args.total_slots, args.archive_cap
+                )
+            elif args.operation == "preservation-originals":
+                result = runtime.preservation_originals()
+            elif args.operation == "preservation-status":
+                result = runtime.preservation_status(args.proposed)
             elif args.operation == "up":
                 result = runtime.up()
             elif args.operation == "worker":

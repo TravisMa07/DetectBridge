@@ -384,7 +384,9 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P18 — Source/rule administration UI
 
-- Started on the verified P17 main revision. See the [P18 contract and expectations](p18-design.md).
+- Implemented on the P18 branch. Local browser qualification passed for candidate
+  preparation and signed two-worker activation and rollback. See the [contract](p18-design.md)
+  and [qualification ledger](p18-ledger.md). Owner review and merged-main CI remain open.
 - Depends on: P17.
 - Deliver: source readiness, imports, validation, sample testing, staging,
   activation/convergence and rollback views.

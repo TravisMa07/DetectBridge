@@ -176,7 +176,7 @@ objects retain their own provenance/terms and never enter Git or published image
 ## PostgreSQL administration
 
 The management client uses Psycopg and its binary distribution, both version
-3.3.10. Their wheel metadata declares LGPL-3.0-only. The project lock retains
+3.3.10. Their wheel metadata declares LGPL-3.0-only. The management requirements file retains
 distribution hashes. The native management test pulls the official PostgreSQL
 17 Bookworm image by manifest digest. Release packaging and the notices for
 bundled native libraries remain part of the P21 artifact review.

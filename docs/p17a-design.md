@@ -64,9 +64,7 @@ These cases derive from A05–A08, issue 17 and the P15 journal contract.
 ## Implementation details
 
 The first worker records its lifecycle store UUID in PostgreSQL. Restart against
-a different UUID stops before dispatch. The P15 compiler packet includes its
-original lockfile bytes and remains pinned by historical replay. The packet
-builder reads that lock from deploy/lifecycle-validator while still checking
-the shared compiler dependency export. It prunes the management-only database
-client. The original expected packet digest is recorded in the
-[P15b2 expectations](p15b2-expectations.md).
+a different UUID stops before dispatch. The P15 compiler packet and the historical and current replay executables include
+the original root lockfile bytes. The management client uses a separate
+hash-locked requirements file. The original expected executable identities are
+recorded in the [P15b2 expectations](p15b2-expectations.md).

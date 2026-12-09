@@ -1,6 +1,6 @@
 # P15 rule lifecycle acceptance map
 
-[P15 issue #15](https://github.com/TravisMa07/DetectBridge/issues/15) remains open.
+[P15 issue #15](https://github.com/TravisMa07/DetectBridge/issues/15) is closed and its roadmap card is Done.
 The scope covers a private authority, compatible immutable bundles and isolated
 workers. The owner has accepted P14's bounded profile. P15 milestone acceptance
 and authorization for each merge or release are separate decisions.
@@ -20,5 +20,9 @@ The [P14 acceptance map](p14-acceptance.md) records the original recorded-source
 limits. Private recorded AMD64 remains unavailable. Public synthetic runs cover
 the specified workers and fixtures. HA, disk loss, physical power loss,
 unbounded outages, rescaling and throughput remain outside these claims.
-P16 implementation depends on complete P15b2 qualification and owner review
-of the milestone's semantic and completeness evidence.
+On December 8, 2026, the owner accepted this bounded scope and authorized
+P16 qualification. PRs #68, #69 and #70 are merged. Main push
+[46226485438](https://github.com/TravisMa07/DetectBridge/actions/runs/46226485438)
+passed all fourteen applicable jobs on attempt 1 at
+`d2be10c2359408dc58433476e0c25057bb8949f9`.
+The [P16 handoff](p15-closeout-p16-handoff.md) carries the limits forward.

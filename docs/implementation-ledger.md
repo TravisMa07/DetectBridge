@@ -1,4 +1,10 @@
-# P10–P15 implementation ledger
+# P10–P16 implementation ledger
+
+## P15 closeout and P16 ownership
+
+P15 was accepted on December 8, 2026. [Disposition](p15-acceptance.md) and
+[P16 handoff](p15-closeout-p16-handoff.md) identify the exact base, scope
+and remaining operating limits. P16 owns combined faults and accounting.
 
 ## Merged-main reconciliation
 

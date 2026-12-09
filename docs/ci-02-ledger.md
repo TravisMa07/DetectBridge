@@ -146,3 +146,27 @@ existing offline tests. This does not resume P15 features or establish runtime
 qualification. Final hygiene log SHA256
 `995ac69a83d63a07702389c180d726a2de989fd4504a262ad7cd2c5ae195f972`.
 Both original preservation manifests were reverified after final checks.
+
+## Search policy readback on P16 qualification
+
+[Run 48205354321, attempt 1](https://github.com/TravisMa07/DetectBridge/actions/runs/48205354321/job/147969007065)
+tested merge commit `7b69c7d08f747b15dc21d5c364df6c273209767c` for
+PR #71 head `c6b90103f034361958d0f9f7a2bd32f936676663`.
+The [sanitized diagnostic](https://github.com/TravisMa07/DetectBridge/actions/runs/48205354321/artifacts/16239356379)
+has SHA-256 `26093b8f7c09a04dc78002e7c0d6c50184d2f9ff1557c993e7edea3d0952f880`
+for the JSON file. Kafka acknowledged the block alteration. The first completed
+description still returned healthy. The helper failed at its own comparison and
+closed the client. Injection and the subsequent accounting assertions had yet to
+run. This demonstrates a stale first observation for this attempt. The original
+CI-02 restoration failure has no corresponding readback trace.
+
+### Correction and independent expectations
+
+Change only the search qualification helper. Alter once. After acknowledgment,
+allow up to 15 seconds in total for readback of this one resource. Re-read only
+when a valid opposite policy is visible. Space reads by 100 milliseconds. An
+exact match on the first observation completes immediately. A stale observation
+followed by the requested policy succeeds with one alter. Persistent mismatch
+fails at the comparison. Unknown, missing or malformed observations and admin
+errors still fail. Preserve the original broker backpressure, uncommitted offset
+and recovery assertions in the native search job. Keep #64 open for disposition.

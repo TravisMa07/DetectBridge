@@ -45,7 +45,8 @@ def validate(profile):
 def pinned_reader():
     data = local.read(READER, 64 * MIB)
     require(hashlib.sha256(data).hexdigest() == READER_SHA, "preservation_reader_identity")
-    with tempfile.TemporaryDirectory(prefix="detectbridge-preservation-") as folder:
+    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+    with tempfile.TemporaryDirectory(dir=temp_root, prefix="detectbridge-preservation-") as folder:
         jar = Path(folder) / "reader.jar"
         local.write_exclusive(jar, data)
         yield jar

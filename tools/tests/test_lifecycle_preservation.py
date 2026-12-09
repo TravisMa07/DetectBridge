@@ -1,8 +1,11 @@
 import base64
 import hashlib
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from lifecycle_preservation import CAP, RESERVE, SLOT, budget, reconcile
+from lifecycle_preservation import CAP, RESERVE, SLOT, budget, pinned_reader, reconcile
 
 
 class Preservation(unittest.TestCase):
@@ -29,6 +32,25 @@ class Preservation(unittest.TestCase):
             archive_free,
             broker_free,
         )
+
+    def test_pinned_reader_uses_physical_temp_root_for_checked_export(self):
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            alias = root / "temp-alias"
+            alias.symlink_to(root, target_is_directory=True)
+            jar = root / "input.jar"
+            jar.write_bytes(b"test reader")
+            with (
+                patch("lifecycle_preservation.tempfile.gettempdir", return_value=str(alias)),
+                patch("lifecycle_preservation.READER", jar),
+                patch(
+                    "lifecycle_preservation.READER_SHA",
+                    hashlib.sha256(jar.read_bytes()).hexdigest(),
+                ),
+                pinned_reader() as reader,
+            ):
+                self.assertEqual(reader, reader.resolve(strict=True))
+                self.assertEqual(reader.read_bytes(), jar.read_bytes())
 
     def test_capacity_at_each_boundary(self):
         required = 18 * SLOT

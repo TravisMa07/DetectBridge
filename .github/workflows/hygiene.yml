@@ -1659,7 +1659,7 @@
           "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
           "with": {
             "name": "p16-lifecycle-preservation",
-            "path": ".cache/lifecycle-preservation-qualification/latest.json\n.cache/lifecycle-preservation-qualification/attempts/*/summary.json\n.cache/lifecycle-preservation-qualification/attempts/*/sources.json",
+            "path": ".cache/lifecycle-preservation-qualification/latest.json\n.cache/lifecycle-preservation-qualification/attempts/*/summary.json\n.cache/lifecycle-preservation-qualification/attempts/*/sources.json\n.cache/lifecycle-preservation-qualification/attempts/*/approved-fault-proofs/required-sink-failure.json",
             "include-hidden-files": true,
             "if-no-files-found": "error",
             "retention-days": 7

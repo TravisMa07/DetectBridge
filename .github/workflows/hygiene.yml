@@ -131,7 +131,7 @@
           "run": "python3 -m pip install uv==0.13.6"
         },
         {
-          "run": "uv sync --locked\nnpm install --prefix .cache/npm --ignore-scripts npm@11.19.0\nnode .cache/npm/node_modules/npm/bin/npm-cli.js ci --ignore-scripts\nuv run --locked python tools/install_hygiene.py"
+          "run": "uv sync --locked\nuv pip install --python .venv/bin/python --require-hashes -r deploy/management/requirements.txt\nnpm install --prefix .cache/npm --ignore-scripts npm@11.19.0\nnode .cache/npm/node_modules/npm/bin/npm-cli.js ci --ignore-scripts\nuv run --locked python tools/install_hygiene.py"
         },
         {
           "run": "uv run --locked python tools/dev.py check"

@@ -192,6 +192,18 @@ def bootstrap():
             ]
         )
     run(["uv", "sync", "--locked"])
+    run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            ROOT / ".venv/bin/python",
+            "--require-hashes",
+            "-r",
+            "deploy/management/requirements.txt",
+        ]
+    )
     run(npm("ci", "--ignore-scripts"))
     run(["uv", "run", "--locked", "python", "tools/install_hygiene.py"])
     doctor()

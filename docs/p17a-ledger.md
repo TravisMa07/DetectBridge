@@ -43,3 +43,28 @@ JDK. Hygiene initially rejected a tool-directory symlink during setup. Installin
 the locked Node dependencies resolved that setup failure. No private evidence
 is included. Native PR CI, owner review, authorized integration and actual
 merged-main CI are separate gates. P17b owns activation and replay jobs.
+
+## Executor lock compatibility correction
+
+PR run 48235885883 failed the lifecycle archive offline build on its frozen
+semantic executable check. Archive maintenance also stopped with a StackError.
+The historical and current JAR build specifications embed the root uv.lock.
+Changing that file for a management-only database client changed their identities.
+The first local focused run had used retained P15 JARs. It missed this rebuild
+regression. The maintenance error alone does not identify its cause.
+
+The corrective change restores the exact root lock, manifest and compiler
+packet builder. Bootstrap installs Psycopg and its binary distribution using
+a separate hash-locked management requirements file. After an offline Gradle
+build of historical-replay:jar, current-replay:jar and archive-maintenance:jar,
+the historical JAR reproduced 32bad6f526e3208bf4b2684979a4d600c82b35070e39cbeb3a5fce6d5fccfcc4
+and the current JAR reproduced ea9d47406651a686546a2514f83fe59689fa38902e76b0c2c6aa129c37a511e2.
+Both executor content verifiers passed against the checked-out sources.
+Native qualification on the corrected PR remains a separate gate.
+
+The native maintenance build diagnostic recorded successful Gradle completion
+before the job stopped. The corrected local maintenance build subsequently
+passed its legacy artifact pins and produced its managed bundle. The full local
+repository check passed all 520 tests against a dedicated PostgreSQL database.
+An initial concurrent check shared another qualification's database-level
+dispatcher lock. Repeating with separate databases eliminated that test interference.

@@ -46,10 +46,6 @@ def check_requirements():
             "mypy",
             "--prune",
             "types-jsonschema",
-            "--prune",
-            "psycopg",
-            "--prune",
-            "psycopg-binary",
             "--format",
             "requirements-txt",
         ],
@@ -77,10 +73,8 @@ def packet(destination):
         ROOT / "deploy/lifecycle-validator" / name
         for name in ("Dockerfile", "requirements.txt", "images.lock.json")
     ]
-    paths.append(ROOT / "LICENSE")
+    paths += [ROOT / "uv.lock", ROOT / "LICENSE"]
     files = {str(path.relative_to(ROOT)): path.read_bytes() for path in paths}
-    # Existing signed worker deployments bind the original packet bytes.
-    files["uv.lock"] = (ROOT / "deploy/lifecycle-validator/uv.lock").read_bytes()
     manifest = dict(
         version="1.0.0",
         base_image=BASE,

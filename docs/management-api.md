@@ -1,5 +1,14 @@
 # Operate the P17a local management API
 
+Install the management client with the project bootstrap. For an existing
+checkout, run the following after syncing the root environment. The root
+lockfile is part of the historical and current executor identities.
+
+```sh
+uv sync --locked
+uv pip install --python .venv/bin/python --require-hashes -r deploy/management/requirements.txt
+```
+
 Import an immutable candidate using the [candidate lifecycle guide](rule-lifecycle.md).
 The API can queue validation of that bundle. Use a dedicated local PostgreSQL 17
 database and a login that owns its schema. Restrict database access to a private

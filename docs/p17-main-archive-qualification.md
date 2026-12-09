@@ -32,3 +32,7 @@ Before implementation, the required cases are:
 - Native archive recovery and managed replay must pass on the corrected revision.
   Local selection checks alone do not qualify delivery timing. Separate owner
   authorization and actual merged-main verification are required for this change.
+
+The local fixture-routing checks failed on the original sender choice and
+passed after the correction. All 13 lifecycle archive component and gate tests,
+targeted Ruff, and mypy passed. Native end-to-end qualification remains pending.

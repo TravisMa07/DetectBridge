@@ -555,7 +555,7 @@ def run_replays(work, manifest, wires, bundles, report):
 
 
 class ArchiveQualification(Qualification):
-    """Publish through the production admission API and keep the frozen worker oracle."""
+    """Deliver grouped fixtures in one qualification batch before checking the frozen oracle."""
 
     def run_core(self, report):
         self.case_admissions: list[dict[str, Any]] = []
@@ -582,7 +582,11 @@ class ArchiveQualification(Qualification):
     ):
         if receipts is None:
             started = time.monotonic_ns()
-            receipts = self.runtime.admit(case["worker_id"], case["admissions"])
+            rows = case["admissions"]
+            sender = (
+                self.runtime.admit if len(rows) == 1 else self.runtime.admit_qualification_batch
+            )
+            receipts = sender(case["worker_id"], rows)
             self.case_admissions.append(
                 dict(
                     run_id=case["run_id"],

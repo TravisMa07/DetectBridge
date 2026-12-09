@@ -1,0 +1,156 @@
+"""Independent offset, retention, paging and authorization checks for the console."""
+
+import json
+import time
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from management_api import RequestError, source_name
+from management_observations import series
+from management_reviewed import ReviewedInputs
+from management_search import Search, filters, member
+from test_management_api import LoopbackCase
+
+
+def position(at, end, head):
+    return dict(
+        observed_at=at,
+        sample={
+            "worker-input": dict(
+                topic_id="t", cluster_id="c", deployment_id="d", binding="b", end=end, head=head
+            )
+        },
+    )
+
+
+class Observations(TestCase):
+    def test_paused_archive_recovered_and_quiet(self):
+        rows = [position(100, 40, 40), position(115, 46, 40), position(130, 46, 46)]
+        data = series(rows, 100, 145, 135, None)
+        self.assertEqual(data["status"], "observed")
+        self.assertEqual([p["backlog"] for p in data["points"]], [0, 6, 0])
+        self.assertEqual([p["arrivals"] for p in data["points"]], [None, 6, 0])
+        peak = data["points"][1]
+        self.assertEqual((peak["offset_start"], peak["offset_end"], peak["peak_at"]), (40, 46, 115))
+        self.assertEqual(series(rows, 100, 200, 175, None)["status"], "observed")
+        self.assertEqual(series(rows, 100, 200, 176, None)["status"], "stale")
+        self.assertEqual(series(rows, 100, 200, 135, "unknown")["status"], "unknown")
+
+    def test_interval_at_start_does_not_count_pre_window_arrivals(self):
+        rows = [position(85, 40, 40), position(100, 46, 46), position(115, 46, 46)]
+        early, late = series(rows, 100, 130, 130, None)["points"]
+        self.assertIsNone(early["arrivals"])
+        self.assertEqual(
+            (late["arrivals"], late["arrival_start"], late["arrival_end"]), (0, 100, 115)
+        )
+
+    def test_failed_measurement_breaks_coverage(self):
+        rows = [position(100, 40, 40), dict(observed_at=115, sample=None)]
+        self.assertEqual(series(rows, 100, 140, 116, None)["status"], "unavailable")
+        rows.append(position(130, 46, 40))
+        self.assertIsNone(series(rows, 100, 140, 131, None)["points"][-1]["arrivals"])
+
+
+class Routes(LoopbackCase):
+    def test_observation_endpoint_uses_auth_and_bounded_window(self):
+        store = Mock()
+        self.start(store)
+        path = "/v1/console/observations"
+        self.assertEqual(self.request("GET", path)[0], 401)
+        headers = {"Authorization": "Bearer " + self.token}
+        self.assertEqual(
+            self.request("GET", path, headers={**headers, "Origin": "https://invalid"})[0], 403
+        )
+        self.assertEqual(self.request("GET", path + "?start=0", headers=headers)[0], 400)
+        self.assertEqual(store.mock_calls, [])
+        now = int(time.time())
+        store.observations.return_value = [position(now - 15, 46, 40)]
+        status, result = self.request("GET", path, headers=headers)
+        self.assertEqual((status, result["points"][0]["peak"]), (200, 6))
+
+    def test_reviewed_catalog_cursor_survives_duplicate_names_and_refuses_drift(self):
+        path = self.folder / "catalog"
+        items = [dict(kind="suite", name="Authentication", digest=v * 64, revision=v) for v in "ab"]
+        path.touch(mode=0o600)
+        path.write_text(json.dumps(items))
+        catalog = ReviewedInputs(path)
+        query = dict(kind="suite", limit="1")
+        first = catalog.page(query)
+        self.assertEqual(first["items"][0]["digest"], "a" * 64)
+        query["cursor"] = first["next_cursor"]
+        self.assertEqual(catalog.page(query)["items"][0]["digest"], "b" * 64)
+        path.write_text(json.dumps(items[:1]))
+        with self.assertRaises(RequestError) as error:
+            catalog.page(query)
+        self.assertEqual(error.exception.status, 410)
+
+
+class SearchPaging(TestCase):
+    def test_source_components_and_private_object_locators(self):
+        original = dict(namespace="ns/group", instance="host%2Fname")
+        name = source_name(original)
+        self.assertEqual(
+            filters({"source": name}),
+            [
+                {"term": {"source.namespace": "ns/group"}},
+                {"term": {"source.instance": "host%2Fname"}},
+            ],
+        )
+        evidence = dict(
+            record_id="r",
+            sha256="a" * 64,
+            reference={
+                "object_sha256": "b" * 64,
+                "uri": "file:///private/source",
+                "byte_range": {"offset": 1, "length": 42},
+            },
+        )
+        value = member(evidence, {"topic": "input", "local_path": "/private/reader"})
+        self.assertEqual(
+            value["reference"],
+            {"object_sha256": "b" * 64, "byte_range": {"offset": 1, "length": 42}},
+        )
+        self.assertNotIn("private", json.dumps(value))
+
+    def test_snapshot_and_filters_bound_to_same_search_after(self):
+        search = Search.__new__(Search)
+        search.snapshots = {}
+        search.cursors = {}
+
+        def hit(doc_id):
+            return {
+                "_id": doc_id,
+                "_index": "detectbridge-tagged-events-v1",
+                "sort": [1000, doc_id],
+                "_source": dict(
+                    event_id=doc_id,
+                    processing_id=doc_id,
+                    run_id="r",
+                    source=dict(namespace="s", instance="i"),
+                    original_timestamp="1970-01-01T00:00:01Z",
+                    counts={"unmatched": 1},
+                    matches=[],
+                    versions={"bundle_sha256": "a" * 64},
+                ),
+            }
+
+        request = Mock(
+            side_effect=[
+                {"pit_id": "pit-A"},
+                {"hits": {"hits": [hit("A"), hit("B"), hit("C")]}},
+                {"hits": {"hits": [hit("C")]}},
+            ]
+        )
+        self.enterContext(patch.object(search, "request", request))
+        query = dict(limit="2", source="s/i", start="1", end="100", outcome="unmatched")
+        first = search.events(query)
+        cursor = first["next_cursor"]
+        self.assertEqual([x["id"] for x in first["items"]], ["A", "B"])
+        with self.assertRaises(RequestError) as error:
+            search.events(dict(query, cursor=cursor, source="s/j"))
+        self.assertEqual(error.exception.status, 400)
+        second = search.events(dict(query, cursor=cursor))
+        self.assertEqual([x["id"] for x in second["items"]], ["C"])
+        body = request.call_args.args[1]
+        self.assertEqual(body["pit"], {"id": "pit-A"})
+        self.assertEqual(body["search_after"], [1000, "B"])

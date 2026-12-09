@@ -1,0 +1,207 @@
+"""P19 reader against the actual P13c writer's isolated TLS OpenSearch project."""
+
+import base64
+import http.client
+import json
+import secrets
+import ssl
+import subprocess
+import tempfile
+from pathlib import Path
+
+from management_api import RequestError
+from management_search import INDEX, Search
+from stack import StackError, private_text
+
+
+def require(condition, code):
+    if not condition:
+        raise StackError(code)
+
+
+def configure_reader(stack, folder):
+    """Provision only within the disposable qualification project via its admin certificate."""
+    security = stack.folder / "security"
+    keyfile = folder / "admin-key.pem"
+    private_text(keyfile, "")
+    with keyfile.open("wb") as output:
+        subprocess.run(
+            [
+                "openssl",
+                "pkcs12",
+                "-in",
+                str(security / "admin.p12"),
+                "-passin",
+                "file:" + str(security / "keystore-password"),
+                "-nocerts",
+                "-nodes",
+            ],
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=10,
+        )
+    admin = ssl.create_default_context(cafile=security / "ca.pem")
+    admin.load_cert_chain(security / "admin.pem", keyfile)
+    keyfile.unlink()
+    port = stack.load()["port"]
+    name = "p19_console_reader"
+    password = "Aa1!" + secrets.token_urlsafe(32)
+    allowed = ["indices:data/read/search*", "indices:data/read/point_in_time/create"]
+    resources = {
+        "roles": dict(
+            cluster_permissions=[],
+            tenant_permissions=[],
+            index_permissions=[dict(index_patterns=[INDEX], allowed_actions=allowed)],
+        ),
+        "internalusers": dict(password=password, backend_roles=[name]),
+        "rolesmapping": dict(backend_roles=[name], users=[], hosts=[]),
+    }
+    for resource, document in resources.items():
+        conn = http.client.HTTPSConnection("127.0.0.1", port, context=admin, timeout=10)
+        try:
+            conn.request(
+                "PUT",
+                f"/_plugins/_security/api/{resource}/{name}",
+                json.dumps(document),
+                {"Content-Type": "application/json"},
+            )
+            require(conn.getresponse().status in (200, 201), "console_reader_provision_" + resource)
+        finally:
+            conn.close()
+    config = folder / "reader.json"
+    private_text(
+        config,
+        json.dumps(
+            dict(
+                host="127.0.0.1",
+                port=port,
+                ca=str(security / "ca.pem"),
+                username=name,
+                password=password,
+            )
+        ),
+    )
+    # Exercise the reader identity separately from the privileged provisioning client.
+    reader = Search(config)
+    basic = "Basic " + base64.b64encode((name + ":" + password).encode()).decode()
+    for method, path in (
+        ("PUT", f"/{INDEX}/_create/forbidden-console-probe"),
+        ("POST", "/detectbridge-detections-v1/_search"),
+    ):
+        conn = http.client.HTTPSConnection("127.0.0.1", port, context=reader.tls, timeout=10)
+        try:
+            conn.request(
+                method, path, b"{}", {"Content-Type": "application/json", "Authorization": basic}
+            )
+            require(conn.getresponse().status == 403, "console_reader_permission_scope")
+        finally:
+            conn.close()
+    return reader
+
+
+def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows):
+    """The independent time vector repeats once per run; pagination starts before run three."""
+    source_row = oracle.events[(runs[0], time_event)]["rows"][0]["raw"]
+    source = source_row["source"]
+    scope = dict(
+        source=source["namespace"] + "/" + source["instance"], start="1767225600", end="1767225601"
+    )
+    query = dict(profile="search", limit="1", **scope)
+    with tempfile.TemporaryDirectory(prefix="detectbridge-p19-reader-") as temp:
+        search = configure_reader(writer.stack, Path(temp))
+        first = search.events(query)
+        require(len(first["items"]) == 1 and first["next_cursor"], "console_first_page")
+        one = first["items"][0]
+        require(
+            one["time"] == "2026-01-01T00:00:00.123456789Z" and one["event_id"] == time_event,
+            "console_nanosecond_identity",
+        )
+        detail = search.detail(one["id"], dict(profile="search", snapshot=first["snapshot"]))
+        require(
+            detail["members"][0]["record_id"] == source_row["record_id"]
+            and detail["members"][0]["evidence_sha256"] == source_row["evidence"]["sha256"]
+            and detail["bundle_sha256"] == oracle.plan["bundle_sha256"]
+            and detail["availability"] == "projection_only",
+            "console_trace_binding",
+        )
+        windows = search.detail(skipped_windows, dict(profile="search", snapshot=first["snapshot"]))
+        require(
+            windows["counts"] == oracle.expected["windows_skipped"]
+            and windows["time"] == "2026-11-12T12:00:00.123456789123Z",
+            "console_original_time_and_skipped",
+        )
+        new_run, negative = add_late()
+        try:
+            search.events(dict(query, cursor=first["next_cursor"], run=new_run))
+        except RequestError as exc:
+            require(exc.status == 400, "console_cursor_binding_code")
+        else:
+            raise StackError("console_cursor_filter_drift")
+        second = search.events(dict(query, cursor=first["next_cursor"]))
+        require(
+            second["snapshot"] == first["snapshot"]
+            and second["next_cursor"] is None
+            and len(second["items"]) == 1
+            and one["id"] != second["items"][0]["id"]
+            and {one["run"], second["items"][0]["run"]} == set(runs),
+            "console_pit_boundary",
+        )
+        fresh = search.events(dict(query, limit="10"))
+        require(
+            len(fresh["items"]) == 3
+            and {r["run"] for r in fresh["items"]} == {*runs, new_run}
+            and all(r["event_id"] == time_event for r in fresh["items"]),
+            "console_fresh_snapshot",
+        )
+        require(
+            [r["id"] for r in fresh["items"]] == sorted(r["id"] for r in fresh["items"]),
+            "console_tie_order",
+        )
+        unmatched = search.events(
+            dict(
+                profile="search",
+                outcome="unmatched",
+                run=new_run,
+                start=scope["start"],
+                end=scope["end"],
+            )
+        )
+        require(
+            any(
+                r["event_id"] == negative and r["counts"] == oracle.expected["auth_negative"]
+                for r in unmatched["items"]
+            ),
+            "console_unmatched_auth",
+        )
+        volume = search.volume(scope)
+        # Four Windows fixture decisions per original run have >9 fractional digits.
+        require(
+            sum(p["count"] for p in volume["points"]) == 3 and volume["unprojectable"] == 8,
+            "console_volume_and_missing_time",
+        )
+        skip = search.events(
+            dict(
+                profile="search",
+                outcome="quality_skipped",
+                run=runs[0],
+                start=scope["start"],
+                end=str(int(scope["start"]) + 86400),
+            )
+        )
+        require(
+            any(
+                r["event_id"] == skipped
+                and r["counts"]["quality_skipped"] == 4
+                and r["counts"]["unmatched"] == 0
+                for r in skip["items"]
+            ),
+            "console_skip_counts",
+        )
+        return dict(
+            frozen_pages=2,
+            fresh_decisions=3,
+            unprojectable=8,
+            source_timestamp=one["time"],
+            denied_operations=2,
+        )

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -35,7 +36,7 @@ class ReplayInputTests(unittest.TestCase):
         )
         self.config.requests.mkdir(mode=0o700)
         self.run_id = str(uuid.uuid4())
-        self.request = dict(
+        self.request: dict[str, Any] = dict(
             version="lifecycle-replay/1",
             mode="historical",
             worker_id=str(uuid.uuid4()),
@@ -153,3 +154,99 @@ class ReplayInputTests(unittest.TestCase):
             classify_failure(ValueError("historical_helper_failed")), "replay_execution_failed"
         )
         self.assertIsNone(classify_failure(ValueError("unknown_sensitive_diagnostic")))
+
+    def test_preview_prefix_binds_exact_verified_export(self):
+        from management_replay import unpack_request
+
+        pin = "1" * 64
+        preview = {
+            "version": "console-replay/1",
+            "request": self.request,
+            "archive_prefix_sha256": pin,
+        }
+        self.assertEqual(unpack_request(historical.encoded(preview)), (self.request, pin))
+        from management_replay_bound import require_prefix
+
+        with self.assertRaisesRegex(ValueError, "replay_preview_changed"):
+            require_prefix("2" * 64, pin)
+        self.assertEqual(unpack_request(self.data), (self.request, None))
+        with self.assertRaises(ValueError):
+            unpack_request(historical.encoded({**preview, "archive_prefix_sha256": "not-a-digest"}))
+
+    def test_browse_only_commits_anchored_by_management_checkpoint(self):
+        from management_replay_results import page
+
+        result = dict(
+            version=lifecycle_replay.VERSION,
+            run_id=self.run_id,
+            mode="historical",
+            index=0,
+            inputs=self.request["units"][0]["inputs"],
+            outputs=[],
+            original_outputs=[],
+        )
+        self.commit(historical.encoded(result))
+        store = Mock()
+        store.get_job.return_value = dict(
+            id=self.run_id, operation="replay", state="running", arguments=self.args, error=None
+        )
+        store.replay_checkpoint.return_value = None
+        self.assertEqual(page(self.config, store, self.run_id)["items"], [])
+        store.replay_checkpoint.return_value = self.checkpoint()
+        before = page(self.config, store, self.run_id)
+        self.assertEqual(
+            before["items"][0]["result_sha256"], historical.sha(historical.encoded(result))
+        )
+        self.assertEqual(before["items"][0]["inputs"], result["inputs"])
+        self.assertNotIn(str(self.config.workspace), str(before))
+        self.commit(historical.encoded({**result, "index": 1}))
+        from management_api import RequestError
+
+        with self.assertRaises(RequestError) as bad:
+            page(self.config, store, self.run_id)
+        self.assertEqual(bad.exception.code, "replay_integrity_failed")
+
+    def test_only_replay_jobs_can_browse_orphan_workspaces(self):
+        from management_api import RequestError
+        from management_replay_results import page
+
+        store = Mock()
+        for job in [None, {"operation": "activate"}]:
+            store.get_job.return_value = job
+            with self.assertRaises(RequestError) as err:
+                page(self.config, store, self.run_id)
+            self.assertEqual(err.exception.status, 404)
+        store.replay_checkpoint.assert_not_called()
+
+    def test_missing_result_and_uncertain_request_are_distinct(self):
+        from management_api import RequestError
+        from management_replay_results import page
+
+        store = Mock()
+        store.get_job.return_value = dict(
+            id=self.run_id, operation="replay", state="running", arguments=self.args, error=None
+        )
+        store.replay_checkpoint.return_value = self.checkpoint()
+        (self.unit / "result.json").unlink()
+        with self.assertRaises(RequestError) as err:
+            page(self.config, store, self.run_id)
+        self.assertEqual(
+            (err.exception.status, err.exception.code), (410, "replay_evidence_unavailable")
+        )
+        self.path.unlink()
+        store.replay_checkpoint.return_value = None
+        self.assertEqual(
+            page(self.config, store, self.run_id)["evidence_status"], "request_unavailable"
+        )
+
+    def test_existing_spec_must_match_preview_and_original_request_digest(self):
+        preview = dict(
+            version="console-replay/1", request=self.request, archive_prefix_sha256="1" * 64
+        )
+        data = historical.encoded(preview)
+        key = historical.sha(data)
+        path = self.config.requests / (key + ".json")
+        path.touch(mode=0o600)
+        path.write_bytes(data)
+        self.args["request_sha256"] = key
+        self.rejects("replay_integrity_failed")

@@ -548,6 +548,68 @@ def qualify(recorded=False, windows_directory=None, audit_directory=None, auth_d
                         "@timestamp" not in doc and doc["time_projection_reason"] == spec["reason"],
                         "search_outside_range_changed",
                     )
+            stage("operator_console_tls_pagination_and_volume")
+            from search_writer_console_verify import qualify as qualify_console
+
+            time_event = next(
+                k for k, v in time_records.items() if v["source"] == "windows" and v["indexed"]
+            )
+            skip_event = next(
+                event
+                for (run_id, event), case in oracle.events.items()
+                if run_id == runs[0] and case["scenario"] == "audit_skipped"
+            )
+
+            skipped_windows = next(
+                doc["processing_id"]
+                for (index, _), doc in documents.items()
+                if index == REPLAY
+                and doc["run_id"] == runs[0]
+                and oracle.events[(runs[0], doc["event_id"])]["scenario"] == "windows_skipped"
+            )
+
+            def add_late():
+                nonlocal output, documents
+                # Re-admit one independently frozen nanosecond record while the PIT is open.
+                case = oracle.events[(runs[0], time_event)]
+                row = copy.deepcopy(case["rows"][0])
+                late_run = "00000000-0000-4000-8000-000000000014"
+                row["context"]["run_id"] = late_run
+                event_id = oracle.event(row, "windows")
+                require(event_id == time_event, "console_late_input_identity")
+                oracle.events[(late_run, event_id)]["literal_overrides"] = case["literal_overrides"]
+                # The reviewed auth rule matches alice. An eligible bob record is a nonmatch.
+                auth = record(
+                    fixtures["auth"]["raw"]["evidence"]["inline"].replace("for alice ", "for bob "),
+                    9901,
+                    context(True),
+                )
+                auth["context"]["run_id"] = late_run
+                negative = oracle.event(auth, "auth_negative")
+                oracle.native.auth(
+                    auth,
+                    expectation=dict(
+                        outcome="success", user="bob", source_ip="192.0.2.1", source_port=2222
+                    ),
+                )
+                admissions = [row, auth]
+                with (writer.folder / "independent-inputs.ndjson").open("ab") as file:
+                    for admission in admissions:
+                        file.write(encoded(admission) + b"\n")
+                acks = pipeline.inject_rows([encoded(r) for r in admissions])
+                oracle.register(admissions, acks)
+                output = wait_outputs(view, oracle)
+                accounted(writer)
+                documents = check_views(writer, output)
+                require(
+                    writer.stack.request("POST", "/" + REPLAY + "/_refresh")[0] == 200,
+                    "console_late_refresh_failed",
+                )
+                return late_run, negative
+
+            console_evidence = qualify_console(
+                writer, runs, oracle, time_event, add_late, skip_event, skipped_windows
+            )
             stage("duplicates_semantic_conflict_and_failure_acknowledgement")
             selected = next((k, w, d) for k, w, d in output if k == "detection")
             kind, wire, original = selected
@@ -800,6 +862,7 @@ def qualify(recorded=False, windows_directory=None, audit_directory=None, auth_d
                 source_topic_offsets=offsets(writer),
                 failure_accounting=failures,
                 two_isolated_runs=True,
+                console_reader=console_evidence,
                 all_six_outcomes=True,
             )
             save(report, result)

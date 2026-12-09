@@ -94,3 +94,268 @@ dd {
 dt {
   font-weight: 600;
 }
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.3rem;
+  padding: 0 max(5vw, calc((100vw - 1320px) / 2));
+  border-bottom: 1px solid #b8c8c9;
+  background: white;
+}
+nav a {
+  padding: 12px 2px 9px;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  color: #42565b;
+}
+nav a[aria-current="page"] {
+  color: #084e50;
+  font-weight: 700;
+  border-bottom-color: #13766e;
+}
+main {
+  max-width: 1360px;
+}
+header {
+  padding-inline: max(5vw, calc((100vw - 1320px) / 2));
+}
+a {
+  color: #0b605f;
+  text-underline-offset: 0.16em;
+}
+button.secondary {
+  background: white;
+  color: #12595a;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #819599;
+  border-radius: 4px;
+  background: white;
+  font: inherit;
+  padding: 8px 9px;
+}
+p {
+  overflow-wrap: anywhere;
+}
+h3 {
+  font-size: 1.04rem;
+  margin: 1.1rem 0 0.5rem;
+}
+.section-head,
+.toolbar,
+.pager,
+.axis {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+}
+.section-head,
+.axis {
+  justify-content: space-between;
+}
+.section-head h2 {
+  margin: 0;
+}
+.scope,
+.axis {
+  font-size: 0.88rem;
+  color: #41595d;
+}
+.facts {
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 5px 20px;
+}
+.facts dt {
+  color: #3c555a;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.facts dd {
+  line-height: 1.4;
+  font-size: 0.9rem;
+  margin: 4px 0 8px;
+}
+.filter-grid {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 0 16px;
+}
+.pipeline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pipeline a {
+  display: grid;
+  gap: 2px;
+  background: #f1f7f6;
+  border: 1px solid #92b0ad;
+  padding: 12px 18px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+.pipeline span {
+  font-size: 0.9rem;
+}
+.bars {
+  height: 9rem;
+  position: relative;
+  border-bottom: 1px solid #85a5a3;
+  background: #f0f6f5;
+}
+.bars a {
+  position: absolute;
+  bottom: 0;
+  border-right: 1px solid white;
+  min-height: 3px;
+  background: #147065;
+}
+.bars.volume a {
+  background: #395a8a;
+}
+.bars a:hover,
+.bars a:focus-visible {
+  background: #b4530a;
+  z-index: 1;
+}
+.axis {
+  margin: 3px 0 12px;
+}
+section,
+.trace {
+  min-width: 0;
+}
+.investigation.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.trace {
+  background: white;
+  border: 1px solid #bdcdce;
+  border-radius: 8px;
+  padding: 20px;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #d8e1e0;
+  padding: 9px;
+  font-size: 0.9rem;
+}
+th {
+  background: #f2f6f6;
+  color: #35515a;
+  font-weight: 600;
+}
+td {
+  overflow-wrap: anywhere;
+}
+tr.selected {
+  background: #e2f1ed;
+}
+.count {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+}
+summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+details {
+  margin: 0.8rem 0;
+}
+article {
+  border-top: 1px solid #d4dfdd;
+  padding: 8px 0;
+}
+.notice {
+  border-left: 3px solid #a55c16;
+  background: #fff7e7;
+  padding: 10px 14px;
+}
+.notice p {
+  margin: 0.4em 0;
+}
+.action {
+  display: inline-block;
+  padding: 8px 14px;
+  background: #185960;
+  color: #fff;
+  border-radius: 4px;
+  text-decoration: none;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.check input {
+  width: auto;
+}
+.references {
+  padding-left: 1.4em;
+}
+.references li {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.pager {
+  margin: 10px 0 0;
+}
+@media (max-width: 800px) {
+  .investigation.split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  header,
+  nav {
+    padding-inline: 16px;
+  }
+  main {
+    padding: 16px 12px 40px;
+  }
+  nav {
+    gap: 0 0.8rem;
+  }
+  nav a {
+    font-size: 0.9rem;
+  }
+}
+.catalog {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.filter-grid > label,
+.filter-grid input {
+  min-width: 0;
+}
+.filter-grid label:has(input[type="datetime-local"]) {
+  grid-column: 1 / -1;
+}
+@media (min-width: 760px) {
+  .filter-grid label:has(input[type="datetime-local"]) {
+    grid-column: span 2;
+  }
+}

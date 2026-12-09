@@ -17,6 +17,12 @@ type Result = {
   };
   report?: { passed: boolean; cases: { id: string; category: string }[] };
 };
+type ReplayProgress = {
+  mode: "historical" | "current";
+  run_id: string;
+  committed_units: number;
+  total_units: number;
+};
 type Progress = {
   state: string;
   command_sha256: string;
@@ -33,11 +39,17 @@ export type Job = {
   operation: string;
   state: string;
   error?: string;
-  progress?: Progress;
+  progress?: Progress | ReplayProgress;
   result?: Result;
 };
 export function JobView({ job }: { job: Job }) {
-  const { result, progress } = job;
+  const { result } = job;
+  const progress =
+    job.progress && "participants" in job.progress ? job.progress : undefined;
+  const replay =
+    job.progress && "committed_units" in job.progress
+      ? job.progress
+      : undefined;
   return (
     <section aria-label="Job status">
       <h2>Job status</h2>
@@ -52,7 +64,7 @@ export function JobView({ job }: { job: Job }) {
           refresh.
         </p>
       )}
-      {job.state === "running" && !progress && (
+      {job.state === "running" && !job.progress && (
         <p>
           Waiting for a worker result. If this persists, check the worker
           process and refresh this job.
@@ -109,6 +121,13 @@ export function JobView({ job }: { job: Job }) {
             ))}
           </ul>
         </>
+      )}
+      {replay && (
+        <p role="status">
+          {replay.mode} replay · {replay.committed_units} of{" "}
+          {replay.total_units}{" "}
+          {replay.mode === "historical" ? "units" : "schedule steps"} committed
+        </p>
       )}
       {progress && (
         <>

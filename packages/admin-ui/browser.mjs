@@ -27,6 +27,85 @@ async function command(c) {
     case "input":
       await page.getByLabel(c.label, { exact: true }).fill(c.value);
       break;
+    case "link":
+      await page.getByRole("link", { name: c.label, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      break;
+    case "back":
+      await page.goBack();
+      break;
+    case "timeline": {
+      const table = page.getByRole("table").filter({
+        has: page.getByRole("columnheader", { name: "Recorded outcomes" }),
+      });
+      await page.waitForFunction(() => {
+        const params = new URLSearchParams(location.hash.slice(1));
+        return (
+          params.has("snapshot") &&
+          document.querySelector("table[data-route]")?.dataset.route ===
+            params.toString()
+        );
+      });
+      await table.first().waitFor();
+      const rows = await table.locator("tbody tr").evaluateAll((items) =>
+        items.map((tr) => ({
+          id: tr.dataset.occurrence,
+          run: tr.dataset.run,
+          event: tr.querySelector("a").getAttribute("aria-label"),
+        })),
+      );
+      return {
+        rows,
+        more: await page
+          .getByRole("link", { name: "Next page", exact: true })
+          .count(),
+        query: Object.fromEntries(
+          new URLSearchParams(new URL(page.url()).hash.slice(1)),
+        ),
+      };
+    }
+    case "quiet": {
+      const chart = page.getByRole("table").filter({
+        has: page.getByRole("columnheader", {
+          name: "Arrivals (physical records)",
+        }),
+      });
+      await chart.getByRole("row").last().waitFor();
+      assert.equal(
+        await chart
+          .getByRole("row")
+          .last()
+          .getByRole("cell")
+          .nth(2)
+          .textContent(),
+        "0",
+      );
+      assert.equal(
+        await chart
+          .getByRole("row")
+          .last()
+          .getByRole("cell")
+          .nth(3)
+          .textContent(),
+        "0",
+      );
+      const utc = (t) => new Date(t * 1000).toISOString().replace(".000Z", "Z");
+      assert.equal(
+        await chart
+          .getByRole("row")
+          .last()
+          .getByRole("cell")
+          .nth(4)
+          .textContent(),
+        "(" + utc(c.start) + ", " + utc(c.end) + "]",
+      );
+      break;
+    }
+    case "select": {
+      const control = page.getByLabel(c.label, { exact: true });
+      await control.selectOption(c.value);
+      return await control.locator("option:checked").textContent();
+    }
     case "press":
       await press(c.label);
       break;

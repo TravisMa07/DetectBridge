@@ -14,6 +14,7 @@ def run(q, harness):
         from management_browser_verify import DeploymentBrowser, browser
 
         with tempfile.TemporaryDirectory() as inbox, browser(harness) as drive:
+            drive("link", label="Sources & rules")
             harness.worker_command.extend(["--admin-inbox", str(Path(inbox).resolve())])
             return verify(q, harness, DeploymentBrowser(drive, harness))
     return verify(q, harness)

@@ -1617,7 +1617,7 @@
     },
     "lifecycle-archive-verification": {
       "runs-on": "ubuntu-24.04",
-      "timeout-minutes": 80,
+      "timeout-minutes": 100,
       "needs": [
         "classify-changes",
         "toolchain-verification"
@@ -1715,6 +1715,27 @@
           "with": {
             "name": "p16-lifecycle-preservation",
             "path": ".cache/lifecycle-preservation-qualification/latest.json\n.cache/lifecycle-preservation-qualification/attempts/*/summary.json\n.cache/lifecycle-preservation-qualification/attempts/*/sources.json\n.cache/lifecycle-preservation-qualification/attempts/*/approved-fault-proofs/required-sink-failure.json",
+            "include-hidden-files": true,
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
+        },
+        {
+          "name": "Build operator UI and install the pinned browser",
+          "run": "export PATH=\"$PWD/.cache/node/bin:$PATH\"\nnode .cache/npm/node_modules/npm/bin/npm-cli.js run build -w detectbridge-admin\nnode .cache/npm/node_modules/npm/bin/npm-cli.js test -w detectbridge-admin\nnode node_modules/playwright/cli.js install --with-deps chromium"
+        },
+        {
+          "name": "Qualify the operator journey from a delayed archive to isolated replay evidence",
+          "id": "console-qualification",
+          "run": "export PATH=\"$PWD/.cache/node/bin:$PATH\"\nbash tools/management_test_postgres.sh uv run --locked python tools/management_console_verify.py"
+        },
+        {
+          "name": "Retain the bounded console qualification record",
+          "if": "${{ always() && steps.console-qualification.outcome != 'skipped' }}",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "management-console",
+            "path": ".cache/management-console-qualification/latest.json",
             "include-hidden-files": true,
             "if-no-files-found": "error",
             "retention-days": 7

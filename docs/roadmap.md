@@ -409,7 +409,10 @@ Historical CI-01 snapshot (superseded by integration status above):
 ### P20 — Capacity report
 
 - Depends on: P19.
-- Deliver: repeatable component/end-to-end benchmarks and report.
+- Deliver: repeatable component/end-to-end benchmarks, a report and a Capacity
+  view for completed measured runs. Identify hardware, versions, source mix,
+  distinct rule count, load-generator limits, warm-up and duration. Link
+  throughput, latency, memory and backlog curves to measurement artifacts.
 - Resolve: corpus sizes/mix, supported distinct-rule counts, warm-up, duration,
   load-generation limits and performance regression thresholds.
 - Acceptance: declared hardware and versions, throughput/latency/memory/backlog

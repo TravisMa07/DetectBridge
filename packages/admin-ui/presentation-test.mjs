@@ -41,3 +41,16 @@ for (const state of ["rejected", "superseded"]) {
   if (state === "rejected")
     assert.match(html, /worker-a.*incarnation-b.*Rejected/);
 }
+for (const [mode, unit] of [
+  ["historical", "units"],
+  ["current", "schedule steps"],
+]) {
+  const job = {
+    id: "run",
+    operation: "replay",
+    state: "running",
+    progress: { mode, run_id: "run", committed_units: 1, total_units: 2 },
+  };
+  const html = renderToStaticMarkup(createElement(JobView, { job }));
+  assert.ok(html.includes(`1 of 2 ${unit} committed`));
+}

@@ -360,6 +360,8 @@ def needs_search(paths):
                     "contracts/search-writer/",
                     "tools/search_writer",
                     "tools/check_search_writer",
+                    "tools/management_search",
+                    "packages/admin-ui/",
                     "tools/tests/test_search_writer",
                 )
             )

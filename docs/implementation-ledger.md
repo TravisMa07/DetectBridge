@@ -432,4 +432,5 @@ signed commands, browser evidence and open gates.
 
 Started on P18 main at `49d6e5e`. The [design](p19-design.md) records producer
 boundaries and bounded queries. The [browser expectations](p19-expectations.md)
-precede implementation. No P19 browser or worker qualification has run.
+were frozen at `d24e95f`. The [P19 ledger](p19-ledger.md) tracks local checks,
+native qualification and owner review.

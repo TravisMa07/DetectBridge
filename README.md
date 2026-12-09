@@ -88,8 +88,10 @@ implemented with all fourteen bounded synthetic ARM64 runtime scenarios passed;
 [isolated replay](docs/p15b2-replay.md). The owner accepted [bounded P15](docs/p15-acceptance.md) on December 8, 2026.
 [P16 closed](https://github.com/TravisMa07/DetectBridge/issues/16#issuecomment-7539822204)
 after both platforms accounted for all 13 acknowledged inputs in its bounded single-host profile.
-[P17a administration](docs/management-api.md) adds local authenticated candidate
-validation. P17 activation and replay jobs and the operator UI remain pending.
+The [management API](docs/management-api.md) supports local authenticated candidate
+validation, signed activation and rollback, and isolated lifecycle replay jobs.
+The [P17b design](docs/p17b-design.md) defines the qualification and acceptance
+boundary. The operator UI is assigned to P18–P19.
 P06 provides local Kafka/Flink infrastructure and optional authenticated OpenSearch.
 Repository hygiene tooling and
 contributor templates were introduced in P01; P02 adds reproducible build tools,

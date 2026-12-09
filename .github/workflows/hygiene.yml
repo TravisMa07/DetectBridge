@@ -6,7 +6,8 @@
         "main",
         "fix/ci-gradle-cache-fanout",
         "feat/p14c1-current-replay",
-        "feat/p15b-worker-activation"
+        "feat/p15b-worker-activation",
+        "feat/p17-management-api"
       ]
     },
     "push": {
@@ -1406,7 +1407,10 @@
         {
           "name": "Qualify authenticated management with PostgreSQL and pinned evaluator",
           "shell": "bash",
-          "run": "set -euo pipefail\numask 077\nprivate=$(mktemp -d)\nexport POSTGRES_PASSWORD=\"$(openssl rand -hex 32)\"\ncontainer=$(docker run --rm -d -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7)\ntrap 'docker stop \"$container\" >/dev/null; rm -rf \"$private\"' EXIT\nfor attempt in {1..30}; do\n  if docker exec \"$container\" pg_isready -h 127.0.0.1 -U postgres; then break; fi\n  sleep 1\ndone\nendpoint=$(docker port \"$container\" 5432/tcp)\nexport DETECTBRIDGE_TEST_PG_DSN_FILE=\"$private/dsn\"\necho \"postgresql://postgres:$POSTGRES_PASSWORD@$endpoint/postgres\" > \"$DETECTBRIDGE_TEST_PG_DSN_FILE\"\nunset POSTGRES_PASSWORD\nDETECTBRIDGE_LIFECYCLE_REQUIRED=1 uv run --locked python -m unittest discover -s tools/tests -p 'test_management*.py'"
+          "run": "bash tools/management_test_postgres.sh uv run --locked python -m unittest discover -s tools/tests -p 'test_management*.py'",
+          "env": {
+            "DETECTBRIDGE_LIFECYCLE_REQUIRED": "1"
+          }
         },
         {
           "name": "Retain synthetic lifecycle qualification evidence",
@@ -1484,6 +1488,23 @@
             "DETECTBRIDGE_ACTIVATION_REQUIRED": "1"
           },
           "run": "uv run --locked python tools/lifecycle_runtime_verify.py"
+        },
+        {
+          "name": "Qualify authenticated signed activation and rollback",
+          "run": "bash tools/management_test_postgres.sh uv run --locked python tools/lifecycle_runtime_verify.py --management-activation",
+          "id": "management-qualification"
+        },
+        {
+          "name": "Retain bounded management qualification summary",
+          "if": "${{ always() && steps.management-qualification.outcome != 'skipped' }}",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "management-activation",
+            "path": ".cache/management-activation-qualification/summary.json",
+            "include-hidden-files": true,
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
         },
         {
           "name": "Retain public synthetic activation qualification evidence",
@@ -1584,7 +1605,7 @@
     },
     "lifecycle-archive-verification": {
       "runs-on": "ubuntu-24.04",
-      "timeout-minutes": 60,
+      "timeout-minutes": 80,
       "needs": [
         "classify-changes",
         "toolchain-verification"
@@ -1649,6 +1670,23 @@
           "with": {
             "name": "p15b2-lifecycle-archive",
             "path": ".cache/lifecycle-archive-qualification/latest.json\n.cache/lifecycle-archive-qualification/attempts/*/summary.json\n.cache/lifecycle-archive-qualification/attempts/*/sources.json",
+            "include-hidden-files": true,
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
+        },
+        {
+          "name": "Qualify authenticated isolated historical and current replay",
+          "run": "bash tools/management_test_postgres.sh uv run --locked python tools/management_replay_verify.py",
+          "id": "management-qualification"
+        },
+        {
+          "name": "Retain bounded management qualification summary",
+          "if": "${{ always() && steps.management-qualification.outcome != 'skipped' }}",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "management-replay",
+            "path": ".cache/management-replay-qualification/latest.json",
             "include-hidden-files": true,
             "if-no-files-found": "error",
             "retention-days": 7

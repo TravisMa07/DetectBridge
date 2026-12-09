@@ -59,3 +59,14 @@ Qualify on the real PostgreSQL, authenticated listener, normal worker entry poin
 signed runtime and pinned archive executors. Keep the existing P15 native gates.
 Preserve separate evidence for local execution, native PR checks, owner review,
 authorized integration and merged-main CI.
+
+## Recovery details settled during review
+
+The worker binds activation to the controller's verified runtime binding digest,
+which includes the signing authority, broker, topics and executables. Replay
+also binds its configured archive, workspace, request location and pinned
+artifacts. A verified run specification digest, contiguous result count and
+commit-chain head are stored privately with observed replay progress. Recovery
+revalidates those values before executing the child. An absent, truncated or
+replaced published prefix fails the job, even when the replacement has the same
+job UUID. Public job and audit records expose counts and bounded outcomes.

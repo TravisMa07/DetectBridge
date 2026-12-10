@@ -17,7 +17,8 @@ def selected(values, keys):
     return {
         key: values[key]
         for key in keys
-        if isinstance(values.get(key), (str, int, list))
+        if key in values
+        and (values[key] is None or isinstance(values[key], (str, int, list)))
         and (not isinstance(values[key], list) or all(isinstance(v, str) for v in values[key]))
     }
 

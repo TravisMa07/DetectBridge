@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { ClauseOriginal, type OriginalScope } from "./ClauseOriginal";
+import type { SourceField } from "./clauseEvidence";
 import { Facts } from "./console";
 
 type Truth = "true" | "false" | "unproven";
@@ -11,11 +14,11 @@ type Predicate = {
   expected: string;
   observed_status: "present" | "missing" | "withheld";
   observed?: string | number | (string | number)[] | null;
+  source_field?: SourceField;
   truth: Truth;
 };
 type Condition =
-  | Predicate
-  | { op: "and" | "or" | "not"; children: Condition[]; truth: Truth };
+  Predicate | { op: "and" | "or" | "not"; children: Condition[]; truth: Truth };
 export type Match = {
   id: string;
   revision: string;
@@ -98,7 +101,14 @@ function MatchReason({ node }: { node: Condition }) {
     </p>
   );
 }
-function RuleCondition({ node }: { node: Condition }) {
+function RuleCondition({
+  node,
+  originals,
+}: {
+  node: Condition;
+  originals?: OriginalScope;
+}) {
+  const [inspect, setInspect] = useState(false);
   const truth = {
     true: "Condition true",
     false: "Condition false",
@@ -118,7 +128,7 @@ function RuleCondition({ node }: { node: Condition }) {
         <ul>
           {node.children.map((child, index) => (
             <li key={index}>
-              <RuleCondition node={child} />
+              <RuleCondition node={child} originals={originals} />
             </li>
           ))}
         </ul>
@@ -147,6 +157,44 @@ function RuleCondition({ node }: { node: Condition }) {
         <span>Observed in event</span> <ObservedValue node={node} />
       </div>
       <small>{truth}</small>
+      <details onToggle={(event) => setInspect(event.currentTarget.open)}>
+        <summary>Inspect clause evidence · {node.field}</summary>
+        {inspect && (
+          <>
+            <Facts
+              values={{
+                "Normalized field": node.field,
+                "Observed value": <ObservedValue node={node} />,
+                ...(node.source_field
+                  ? {
+                      "Mapped source field": node.source_field.name,
+                      "Source field value": (
+                        <code>{node.source_field.value}</code>
+                      ),
+                    }
+                  : {}),
+              }}
+            />
+            <p>
+              {node.truth === "unproven"
+                ? "The recorded match leaves this branch’s evaluation unresolved."
+                : "The clause result is inferred from the recorded match and the rule’s logical condition."}
+            </p>
+            {originals ? (
+              <ClauseOriginal
+                key={originals.occurrence + originals.snapshot}
+                scope={originals}
+                field={node.source_field}
+              />
+            ) : (
+              <p>
+                The search projection contains normalized fields only. Original
+                bytes are unavailable here.
+              </p>
+            )}
+          </>
+        )}
+      </details>
     </div>
   );
 }
@@ -155,11 +203,13 @@ export function RuleEvaluation({
   matches,
   projection,
   limited,
+  originals,
 }: {
   counts: Record<string, number>;
   matches: Match[];
   projection: boolean;
   limited?: boolean;
+  originals?: OriginalScope;
 }) {
   return (
     <details open className="rule-evaluation">
@@ -197,7 +247,10 @@ export function RuleEvaluation({
               <>
                 <MatchReason node={evidence.condition} />
                 <h5>Condition from the original rule</h5>
-                <RuleCondition node={evidence.condition} />
+                <RuleCondition
+                  node={evidence.condition}
+                  originals={originals}
+                />
               </>
             ) : (
               <p>

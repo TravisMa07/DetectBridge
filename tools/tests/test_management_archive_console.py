@@ -303,10 +303,22 @@ class ArchiveConsoleTests(unittest.TestCase):
             expression={"op": "integer", "field": "process.pid", "value": 31},
         )
         evaluator = "detectbridge-java/2.0.0"
-        plan = historical.encoded(dict(evaluator=evaluator, rules=[rule]))
-        attribution = dict(
+        source_ref = dict(id="windows-security-4688-xml", version="1.0.0", sha256="e" * 64)
+        profile_ref = dict(id="security", version="1.0.0", sha256="f" * 64)
+        profile = dict(
+            profile_ref,
+            source=source_ref,
+            fields=[
+                dict(target="process.pid", capability="conditional", source_path="/NewProcessId"),
+            ],
+        )
+        plan = historical.encoded(
+            dict(evaluator=evaluator, rules=[rule], mapping_profiles=[profile])
+        )
+        attribution: dict = dict(
             evaluator=evaluator, compiler="compiler", selector="selector", enrichment="enrichment"
         )
+        attribution.update(mapping_profile=profile_ref, source_contract=source_ref)
         match = dict(id="rule", revision=revision, detection_id="detection")
         common = dict(
             worker_id=WORKER,
@@ -317,7 +329,7 @@ class ArchiveConsoleTests(unittest.TestCase):
             plan_sha256=historical.sha(plan),
             compatibility_sha256="compat",
         )
-        original = dict(id="source", version="1")
+        original = {k: source_ref[k] for k in ("id", "version")}
         meta = dict(
             run_id=RUN,
             evidence=[],
@@ -331,6 +343,7 @@ class ArchiveConsoleTests(unittest.TestCase):
             "@timestamp": "2020-01-01T00:00:00Z",
             "event": {"id": "event"},
             "process": {"pid": 31},
+            "source_fields": {"NewProcessId": "0x1f", "ProcessId": "0x22"},
             "detectbridge": meta,
         }
         tagged = dict(
@@ -402,6 +415,14 @@ class ArchiveConsoleTests(unittest.TestCase):
         self.assertEqual(links, ["detection"])
         self.assertEqual(proof["condition"]["observed"], 31)
         self.assertEqual(proof["rule_yaml"], rule_yaml)
+        self.assertEqual(
+            proof["condition"]["source_field"],
+            dict(contract="windows-security-4688-xml", name="NewProcessId", value="0x1f"),
+        )
+        attribution["mapping_profile"] = dict(profile_ref, sha256="0" * 64)
+        other_profile, _ = inspect([tagged, detection])
+        self.assertNotIn("source_field", other_profile["condition"])
+        attribution["mapping_profile"] = profile_ref
         for records in (
             [tagged],
             [tagged, detection, detection],

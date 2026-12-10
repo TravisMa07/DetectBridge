@@ -7,7 +7,8 @@
         "fix/ci-gradle-cache-fanout",
         "feat/p14c1-current-replay",
         "feat/p15b-worker-activation",
-        "feat/p17-management-api"
+        "feat/p17-management-api",
+        "feat/p19-operator-console"
       ]
     },
     "push": {

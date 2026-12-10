@@ -243,6 +243,13 @@ def make_server(
                 if reviewed is None:
                     raise RequestError(503, "reviewed_catalog_not_configured")
                 return 200, reviewed.page(args)
+            if path == "source-coverage":
+                from management_source_coverage import source_coverage
+
+                if archive is None:
+                    raise RequestError(503, "archive_not_configured")
+                catalog, failure, _ = archive.catalog()
+                return 200, source_coverage(catalog, args, failure)
             if path == "volume":
                 if search is None:
                     raise RequestError(503, "search_not_configured")

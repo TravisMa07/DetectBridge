@@ -1,6 +1,7 @@
 """Explain an archived match from its original compiled rule and normalized event."""
 
 import hashlib
+import re
 
 from detection_mapping import MAPPING
 
@@ -36,7 +37,36 @@ def observed(field, event):
     return {"observed_status": "withheld"}
 
 
-def condition(node, event, truth, budget, depth=0):
+def mapped_fields(profiles, attribution):
+    """Bind producer field names to the exact compiled mapping recorded on the decision."""
+    for profile in profiles:
+        if profile["source"] == attribution.get("source_contract") and {
+            k: profile[k] for k in ("id", "version", "sha256")
+        } == attribution.get("mapping_profile"):
+            return {
+                field["target"]: (profile["source"]["id"], field)
+                for field in profile["fields"]
+                if field["capability"] != "unsupported"
+            }
+    return {}
+
+
+def source_value(field, mapping, event):
+    if field not in mapping:
+        return {}
+    contract, declaration = mapping[field]
+    path = declaration.get("source_path", "")
+    # Only expose bounded direct scalar fields declared by the recorded profile.
+    if not re.fullmatch(r"/[a-zA-Z][a-zA-Z0-9_]{0,63}", path):
+        return {}
+    key = path[1:]
+    value = event.get("source_fields", {}).get(key)
+    if not isinstance(value, str) or not value or len(value.encode()) > 512:
+        return {}
+    return {"source_field": dict(name=key, value=value, contract=contract)}
+
+
+def condition(node, event, truth, budget, mapping, depth=0):
     # A recorded true conjunction or false disjunction implies every child was visited.
     # A successful disjunction does not identify which alternative was evaluated.
     budget[0] -= 1
@@ -55,7 +85,9 @@ def condition(node, event, truth, budget, depth=0):
         return dict(
             op=op,
             truth=truth,
-            children=[condition(child, event, child_truth, budget, depth + 1) for child in args],
+            children=[
+                condition(child, event, child_truth, budget, mapping, depth + 1) for child in args
+            ],
         )
     field = node.get("field")
     if not isinstance(field, str) or field not in FIELDS or op not in ("integer", "string"):
@@ -91,6 +123,7 @@ def condition(node, event, truth, budget, depth=0):
         expected=expected,
         comparison=comparison,
         **observed(field, event),
+        **source_value(field, mapping, event),
     )
 
 
@@ -115,7 +148,7 @@ def rule_source(rule):
     return info
 
 
-def explain(rule, event, evaluator, detection_verified):
+def explain(rule, event, evaluator, detection_verified, mapping=None):
     if not detection_verified:
         return unavailable("A unique matching detection output is unavailable.")
     if rule is None:
@@ -124,7 +157,7 @@ def explain(rule, event, evaluator, detection_verified):
     if evaluator != EVALUATOR or rule["evaluator"] != evaluator:
         return dict(unavailable("The archived evaluator version is unsupported."), **source)
     try:
-        tree = condition(rule["expression"], event, "true", [48])
+        tree = condition(rule["expression"], event, "true", [48], mapping or {})
     except ValueError as error:
         return dict(unavailable(str(error)), **source)
     return {"status": "recorded_match", "condition": tree, **source}

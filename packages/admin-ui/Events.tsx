@@ -13,6 +13,9 @@ import {
 
 import { RuleEvaluation, type Match } from "./RuleEvaluation";
 export type { Match } from "./RuleEvaluation";
+import { entities } from "./activityModel";
+import { EventComparison } from "./EventComparison";
+import { SurroundingActivity, DetectionGroups } from "./Activity";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { buildEvidenceGraph, type EvidenceNode } from "./evidenceGraph";
 import {
@@ -136,6 +139,7 @@ const filterKeys = [
   "offset_end",
 ] as const;
 const clearSelection = {
+  compare: null,
   cursor: null,
   node: null,
   event: null,
@@ -284,10 +288,27 @@ function projectedSummary(row: EventRow) {
 function Normalized({
   row,
   projection,
+  investigate,
 }: {
   row: EventRow;
   projection: boolean;
+  investigate: (kind: string) => void;
 }) {
+  const pivots = new Map(
+    entities(row).map((entity) => {
+      const host = row.normalized?.host;
+      const field = {
+        host:
+          typeof host?.hostname === "string" && host.hostname.trim()
+            ? "host.hostname"
+            : "host.name",
+        process: "process.pid",
+        user: "user.name",
+        executable: "process.executable",
+      }[entity.kind];
+      return [field, entity];
+    }),
+  );
   const fields = Object.entries(row.normalized ?? {}).flatMap(
     ([group, fields]) =>
       Object.entries(fields).flatMap(([key, value]) =>
@@ -304,10 +325,28 @@ function Normalized({
       <h4>{projection ? "Projected fields" : "Normalized event fields"}</h4>
       <Facts
         values={Object.fromEntries(
-          fields.map(([key, value]) => [
-            key,
-            Array.isArray(value) ? value.join(", ") : String(value),
-          ]),
+          fields.map(([key, value]) => {
+            const label = Array.isArray(value)
+              ? value.join(", ")
+              : String(value);
+            const entity = pivots.get(key);
+            return [
+              key,
+              entity && row.time ? (
+                <button
+                  className="field-pivot"
+                  aria-label={
+                    "Show surrounding activity for " + key + " " + label
+                  }
+                  onClick={() => investigate(entity.kind)}
+                >
+                  {label}
+                </button>
+              ) : (
+                label
+              ),
+            ];
+          }),
         )}
       />
     </>
@@ -329,7 +368,9 @@ function InputNode({
   snapshot,
   profile,
   refresh,
+  investigate,
 }: {
+  investigate: (kind: string) => void;
   read: Connection;
   d: EventDetail;
   params: URLSearchParams;
@@ -429,7 +470,11 @@ function InputNode({
       )}
       <div data-inspector="normalized" tabIndex={-1}>
         {Object.keys(d.normalized ?? {}).length > 0 ? (
-          <Normalized row={d} projection={profile === "search"} />
+          <Normalized
+            row={d}
+            projection={profile === "search"}
+            investigate={investigate}
+          />
         ) : (
           d.event_id && (
             <p className="scope">
@@ -468,6 +513,9 @@ function Detail({
   const id = params.get("event");
   const profile = params.get("profile") ?? "archive";
   const [refresh, setRefresh] = useState(0);
+  const [activityRequest, setActivityRequest] = useState<{
+    kind: string;
+  } | null>(null);
   const result = useResource<EventDetail>(
     read,
     id && snapshot
@@ -479,6 +527,9 @@ function Detail({
     refresh,
   );
   const d = result.data;
+  const arrival = d?.arrival_time
+    ? Math.floor(Date.parse(d.arrival_time) / 1000)
+    : NaN;
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     panel.current?.focus();
@@ -591,6 +642,36 @@ function Detail({
               }}
             />
           )}
+          {d.event_id && (
+            <SurroundingActivity
+              key={profile + d.id + snapshot}
+              read={read}
+              params={params}
+              event={d}
+              request={activityRequest}
+              snapshot={snapshot}
+            />
+          )}
+          {profile === "archive" && Number.isFinite(arrival) && (
+            <a
+              className="coverage-action"
+              href={link(new URLSearchParams(), "overview", {
+                source: d.source,
+                start: Math.max(0, arrival - 300),
+                end: arrival + 300,
+              })}
+            >
+              Inspect source coverage around arrival
+            </a>
+          )}
+          {d.event_id && (
+            <EventComparison
+              read={read}
+              params={params}
+              snapshot={snapshot}
+              current={d}
+            />
+          )}
           {d.pipeline_diagnostics && (
             <PipelineDiagnostics diagnostics={d.pipeline_diagnostics} />
           )}
@@ -627,6 +708,7 @@ function Detail({
           <ol className="flow" aria-label="Recorded processing flow">
             <li>
               <InputNode
+                investigate={(kind) => setActivityRequest({ kind })}
                 read={read}
                 d={d}
                 params={params}
@@ -662,6 +744,18 @@ function Detail({
                   counts={d.counts}
                   matches={d.matches}
                   limited={d.explanations_limited}
+                  originals={
+                    profile === "archive"
+                      ? {
+                          read,
+                          snapshot,
+                          occurrence: d.id,
+                          members: d.members ?? [],
+                          linked: d.linked_member_indices ?? [],
+                          refresh,
+                        }
+                      : undefined
+                  }
                   projection={profile === "search"}
                 />
               </li>
@@ -1062,6 +1156,15 @@ export function Events({
               </div>
             )}
           </div>
+          {params.has("compare") && !params.has("event") && (
+            <p className="notice">
+              An event is pinned. Open another event on this timeline to compare
+              it.{" "}
+              <a href={link(params, "events", { compare: null })}>
+                Clear comparison
+              </a>
+            </p>
+          )}
           <State request={result}>
             <button onClick={refresh}>Start a fresh query</button>
           </State>
@@ -1087,6 +1190,13 @@ export function Events({
                     Refresh the timeline after archival catches up.
                   </p>
                 )}
+              {!inputs && (
+                <DetectionGroups
+                  read={read}
+                  params={params}
+                  snapshot={page.snapshot}
+                />
+              )}
               {page.items.length === 0 ? (
                 <p>
                   {inputs

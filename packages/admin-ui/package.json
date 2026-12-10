@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json && node build.mjs",
-    "test": "node presentation-test.mjs && node evidence-graph-test.mjs"
+    "test": "node presentation-test.mjs && node evidence-graph-test.mjs && node activity-test.mjs && node comparison-test.mjs && node clause-evidence-test.mjs"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

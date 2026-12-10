@@ -28,6 +28,7 @@ class ManagementGateTests(unittest.TestCase):
     def test_required_runtime_jobs_exercise_real_management_paths(self):
         workflow = json.loads((ROOT / ".github/workflows/hygiene.yml").read_text())
         self.assertIn("feat/p17-management-api", workflow["on"]["pull_request"]["branches"])
+        self.assertIn("feat/p19-operator-console", workflow["on"]["pull_request"]["branches"])
         jobs = workflow["jobs"]
         for name, command, summary in (
             (

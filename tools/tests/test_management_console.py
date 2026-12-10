@@ -12,7 +12,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from management_api import RequestError, source_name
-from management_log_fields import pipeline_diagnostics
+from management_log_fields import normalized_fields, pipeline_diagnostics
 from management_observations import series
 from management_reviewed import ReviewedInputs
 from management_search import Search, filters, member
@@ -31,6 +31,12 @@ def position(at, end, head):
 
 
 class PipelineDiagnostics(TestCase):
+    def test_comparison_preserves_recorded_null_and_absence(self):
+        self.assertEqual(
+            normalized_fields({"process": {"parent": {"pid": None}}, "host": {}}),
+            {"process": {"parent": {"pid": None}}},
+        )
+
     def test_recorded_findings_clocks_and_bounded_detail(self):
         clock = {
             "quality": "missing",

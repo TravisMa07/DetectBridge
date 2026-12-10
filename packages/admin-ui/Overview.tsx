@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SourceCoverage } from "./SourceCoverage";
 import {
   api,
   Facts,
@@ -27,7 +28,7 @@ type Point = {
   backlog: number;
   observed_at: number;
 };
-type Observations = {
+export type Observations = {
   start: number;
   end: number;
   last_observed_at: number | null;
@@ -308,6 +309,14 @@ export function Overview({
           </>
         )}
       </section>
+      <SourceCoverage
+        read={read}
+        params={params}
+        start={windowStart}
+        end={windowEnd}
+        version={tick}
+        observations={observation}
+      />
       <EventVolume
         read={read}
         params={params}

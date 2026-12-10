@@ -430,6 +430,12 @@ signed commands, browser evidence and open gates.
 
 ## P19 operator console
 
+The analyst investigation follow-up stacks on the owner review branch at
+`2c33d14`. Scope and independent expectations were frozen at `6df2b74`.
+Activity and grouping, archive coverage, and Sigma clause evidence were
+delegated separately. Event comparison, shared integration, review and
+qualification belong to the stack integration owner.
+
 Started on P18 main at `49d6e5e`. The [design](p19-design.md) records producer
 boundaries and bounded queries. The [browser expectations](p19-expectations.md)
 were frozen at `d24e95f`. The [P19 ledger](p19-ledger.md) tracks local checks,

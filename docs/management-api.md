@@ -268,12 +268,29 @@ Optional readers can be omitted for deployments that use a subset of the views.
    available. A quality finding names its affected field. UTC clocks retain
    their recorded precision and purpose. The search writer retains source
    and first-observed times and omits receipt and processing clocks.
+   Open **Show surrounding activity** and select a recorded host, account,
+   host and PID, or executable path. Choose a window around event time to
+   include nearby events with zero matches. Select **Compare with another
+   event** to pin the current occurrence, then open another timeline row.
+   Comparison puts fields referenced by available rule conditions first.
+   **Show identical fields** expands values shared by both occurrences.
+   **Group detections by rule and host** uses the current timeline scope and
+   preserves individual links. Both investigations scan up to 500 occurrences
+   and indicate when more pages exist. Narrow the window for a smaller scope.
+   In rule evaluation, expand **Inspect clause evidence** to see the normalized
+   value. Where the archived mapping and a verified original establish a
+   unique source field, the inspector can highlight its literal source value.
 2. Open Overview for pipeline observations. Select the scope and interval in the chart or
    equivalent table. Archive lag is a count of physical records pending at
    observation time. The chart retains up to 24 hours of 15-second samples;
    longer intervals show the peak and its original offset range. Zero arrivals
    requires adjacent observed offsets. Stale, unavailable and uncovered periods
    have separate states. Event volume uses tagged decisions by event time.
+   Under **Source coverage**, choose an archive source and UTC window. Compare
+   the latest physical input arrival with publication of the latest tagged
+   decision, inspect a recorded processing issue, or open a measured backlog
+   range. The producer processing timestamp appears only when available.
+   A partition measurement includes all sources using that partition.
 3. Open a delayed interval. The archive timeline filters physical occurrences
    by the selected partition and half-open offset range. Selecting a retained
    row opens its original members, processing versions, actual command and

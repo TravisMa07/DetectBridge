@@ -169,6 +169,13 @@ class AdminBrowserTests(unittest.TestCase):
 
         late_line = "type=EOE msg=audit(1767225600.000:100)"
 
+        xml = '<Event><EventData><Data Name="SubjectUserName">ALICE</Data><Data Name="TargetUserName">Bob</Data></EventData></Event>'
+        xml_member = dict(
+            record_id="record-4",
+            evidence_sha256=v.sha(xml.encode()),
+            reference=dict(topic=topic, partition=0, offset=4),
+        )
+
         def catalog(prefix, keys):
             items: dict[str, tuple[dict, None, dict]] = {}
             for n in keys:
@@ -207,6 +214,8 @@ class AdminBrowserTests(unittest.TestCase):
                     time_basis="source",
                 )
                 if n == 4:
+                    row.update(members=[xml_member], linked_member_indices=[0])
+
                     # A display fixture with alternatives and negation. The recorded match
                     # alone does not establish which alternative was used by the evaluator.
                     def predicate(field, expected, observed, status, truth):
@@ -231,7 +240,14 @@ class AdminBrowserTests(unittest.TestCase):
                                 op="and",
                                 truth="true",
                                 children=[
-                                    predicate("user.name", "Alice", "ALICE", "present", "true"),
+                                    dict(
+                                        predicate("user.name", "Alice", "ALICE", "present", "true"),
+                                        source_field=dict(
+                                            name="SubjectUserName",
+                                            value="ALICE",
+                                            contract="windows-security-4688-xml",
+                                        ),
+                                    ),
                                     dict(
                                         op="or",
                                         truth="true",
@@ -331,10 +347,14 @@ class AdminBrowserTests(unittest.TestCase):
                 {topic: "fixture-topic"},
                 {late["id"]: (late, None, {})},
                 {
+                    (topic, 4): (
+                        xml_member,
+                        display_original(xml.encode(), xml_member["evidence_sha256"]),
+                    ),
                     (topic, 7): (
                         member,
                         display_original(late_line.encode(), member["evidence_sha256"]),
-                    )
+                    ),
                 },
                 explanations=proofs,
             )

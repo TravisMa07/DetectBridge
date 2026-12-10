@@ -192,3 +192,29 @@ agreement for both isolated results.
 Native browser-journey evidence, final-head CI, owner acceptance, per-PR merge
 authorization and successful checks on the actual merge commit must be recorded
 before closing P19. P20 owns controlled capacity measurements.
+
+## Analyst investigation stack
+
+Based on the PR 78 activation qualification fix at `2c33d14`. Commit
+`6df2b74` froze the five investigation expectations before implementation.
+The event comparison regression initially produced no rule-field rows.
+The source-field regression on the parent revision lacked the mapped field.
+Both passed with the implementation.
+
+The local repository check ran 593 tests with 19 opt-in skips and passed
+lint, formatting, and mypy over 178 source files. The operator UI build,
+presentation, evidence graph, activity, comparison, and source-span suites
+passed. Both opt-in PostgreSQL and Chromium management browser cases passed.
+
+The integrated Chromium walkthrough used the authenticated loopback console,
+a real TLS OpenSearch training index, and the retained P16 audit archive.
+Four synthetic search occurrences gave two same-host matches in one rule
+group. Opening the host from the selected event found two neighbors,
+including one with zero matches. Comparing distinct occurrences displayed
+differences and restored shared values when requested. On the audit event,
+the rule inspector highlighted the mapped executable in the verified
+original. Source coverage counted six physical admissions and one tagged
+publication, identified the missing processing clock, and opened that
+specific decision. The mobile viewport check passed at 390 pixels.
+These checks exercise read-side investigation. Hosted qualification,
+owner review, and merge authorization are separate gates for the stack.

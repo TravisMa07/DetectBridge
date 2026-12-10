@@ -50,7 +50,7 @@ export function api(path: string, values: Changes = {}) {
 
 export type Resource<T> = { data?: T; error?: string; loading: boolean };
 export function useResource<T>(
-  read: Connection,
+  read: (path: string, init?: RequestInit) => Promise<T>,
   url: string | null,
   version = 0,
 ): Resource<T> {
@@ -70,7 +70,7 @@ export function useResource<T>(
       loading: true,
       data: old.key === url ? old.data : undefined,
     }));
-    read<T>(url, { signal: controller.signal }).then(
+    read(url, { signal: controller.signal }).then(
       (data) => {
         if (active) setResource({ key: url, loading: false, data });
       },

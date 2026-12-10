@@ -526,6 +526,8 @@ def needs_maintenance(paths):
         "tools/management_log_fields.py",
         "tools/management_rule_explanation.py",
         "tools/management_search_plan.py",
+        "tools/management_source_coverage.py",
+        "tools/tests/test_management_source_coverage.py",
         "tools/management_browser_verify.py",
         "tools/management_qualification.py",
         "tools/management_store.py",

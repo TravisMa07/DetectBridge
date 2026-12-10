@@ -172,6 +172,17 @@ async function command(c) {
         await card.locator("pre").textContent(),
         "title: Synthetic account activity\ndetection:\n  principal:\n    User: Alice\n",
       );
+      const clause = leaf.getByText("Inspect clause evidence · user.name", {
+        exact: true,
+      });
+      await clause.focus();
+      await page.keyboard.press("Enter");
+      const marked = leaf.locator("pre mark");
+      await marked.waitFor();
+      assert.equal(await marked.textContent(), "ALICE");
+      assert.match(await leaf.innerText(), /Mapped source field/);
+      await clause.focus();
+      await page.keyboard.press("Enter");
       const ids = card.getByText("Rule and detection identifiers", {
         exact: true,
       });

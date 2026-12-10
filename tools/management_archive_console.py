@@ -26,7 +26,7 @@ from management_api import RequestError, source_name
 from management_archive_read import archive_read
 from management_log_fields import normalized_fields, pipeline_diagnostics
 from management_replay import read_request
-from management_rule_explanation import explain, rule_source, unavailable
+from management_rule_explanation import explain, mapped_fields, rule_source, unavailable
 
 OUTCOMES = {
     "matched",
@@ -135,6 +135,7 @@ class Catalog:
     originals: dict = field(default_factory=dict)
     projection_bytes: int = 0
     explanations: dict = field(default_factory=dict)
+    coverage_inputs: list = field(default_factory=list)
 
 
 def public_member(record_id, evidence, reference):
@@ -237,6 +238,8 @@ def project(header, rows, graph, prefix, objects=None):
     object_cache: dict[tuple, bytes] = {}
     excerpt = {}
     preview_bytes = 0
+    coverage_inputs = []
+    coverage_bytes = 0
     admissions = defaultdict(list)
     member_locations = defaultdict(list)
     receipts = defaultdict(list)
@@ -249,6 +252,10 @@ def project(header, rows, graph, prefix, objects=None):
             key = (inputs[coord[0]], admitted["context"]["run_id"], admitted["raw"]["record_id"])
             admissions[key].append(coord)
             raw = admitted["raw"]
+            point = (source_name(raw["source"]), key[1], coord[0], locations[coord]["timestamp"])
+            coverage_bytes += len(history.encoded(point))
+            check(coverage_bytes <= LIMIT, 413, "archive_projection_limit")
+            coverage_inputs.append(point)
             evidence = raw["evidence"]
             locator = public_member(raw["record_id"], evidence, physical[coord])
             view = None
@@ -331,10 +338,12 @@ def project(header, rows, graph, prefix, objects=None):
         policies[compat][bundle] = max(policies[compat].get(bundle, 0), command["revision"])
 
     rules = {}
+    plan_profiles = {}
     for bundle, closure in graph["bundles"].items():
         if "plan" in closure:
             plan = json.loads(closure["plan"])
             plan_digest = history.sha(closure["plan"])
+            plan_profiles[bundle, plan_digest] = plan.get("mapping_profiles", [])
             for rule in plan["rules"]:
                 title = yaml.safe_load(rule["yaml"]).get("title")
                 rules[bundle, plan_digest, rule["id"], rule["revision"]] = dict(
@@ -347,7 +356,8 @@ def project(header, rows, graph, prefix, objects=None):
     explanation_bytes = 0
     retained_sources = set()
     items = {}
-    size = preview_bytes
+    size = preview_bytes + coverage_bytes
+    check(size <= LIMIT, 413, "archive_projection_limit")
     for coord, env in graph["outputs"].items():
         if env["kind"] != "tagged":
             continue
@@ -506,6 +516,9 @@ def project(header, rows, graph, prefix, objects=None):
         compatible = policies[env["compatibility_sha256"]]
         public_matches = []
         detail_cost = 0
+        mapping = mapped_fields(
+            plan_profiles.get((env["bundle_sha256"], env["plan_sha256"]), []), doc["attribution"]
+        )
         for match in doc["matches"]:
             identity = match["detection_id"]
             rule_key = (env["bundle_sha256"], env["plan_sha256"], match["id"], match["revision"])
@@ -519,6 +532,7 @@ def project(header, rows, graph, prefix, objects=None):
                 event,
                 doc["attribution"]["evaluator"],
                 identity in attested,
+                mapping,
             )
             cost = len(history.encoded(proof)) + len(uid) + len(identity)
             yaml_bytes = len(history.encoded(proof["rule_yaml"])) if "rule_yaml" in proof else 0
@@ -637,6 +651,7 @@ def project(header, rows, graph, prefix, objects=None):
         originals,
         size + explanation_bytes,
         explanations,
+        coverage_inputs,
     )
 
 

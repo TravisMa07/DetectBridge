@@ -93,6 +93,20 @@ class ManagementStoreTests(unittest.TestCase):
         self.store.migrate()
         self.assertEqual(self.submit()[0]["attempts"], 0)
 
+    def test_observation_slots_and_retention(self):
+        self.store.migrate()
+        self.store.record_observation(100, {"sample": "first"})
+        self.store.record_observation(104, {"sample": "latest"})
+        self.store.record_observation(101, None)
+        self.assertEqual(
+            self.store.observations(90, 105), [{"observed_at": 104, "sample": {"sample": "latest"}}]
+        )
+        self.store.record_observation(86505, None)
+        self.assertEqual(self.store.observations(90, 106), [])
+        self.assertEqual(
+            self.store.observations(86505, 86506), [{"observed_at": 86505, "sample": None}]
+        )
+
     def test_concurrent_fresh_migrations(self):
         barrier = Barrier(3)
 
@@ -148,12 +162,12 @@ class ManagementStoreTests(unittest.TestCase):
     def test_future_schema_rejected(self):
         self.store.migrate()
         with psycopg.connect(self.dsn) as connection:
-            connection.execute("UPDATE management_schema SET version = 4")
+            connection.execute("UPDATE management_schema SET version = 5")
         with self.assertRaises(SchemaError):
             self.store.migrate()
         with psycopg.connect(self.dsn) as connection:
             self.assertEqual(
-                connection.execute("SELECT version FROM management_schema").fetchone(), (4,)
+                connection.execute("SELECT version FROM management_schema").fetchone(), (5,)
             )
 
     def test_simultaneous_submit_and_post_restart_retry(self):

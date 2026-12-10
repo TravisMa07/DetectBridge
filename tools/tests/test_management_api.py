@@ -31,8 +31,8 @@ class LoopbackCase(unittest.TestCase):
         self.credential.touch(mode=0o600)
         self.credential.write_text(self.token)
 
-    def start(self, store):
-        self.server = management_api.make_server(store, self.credential, 0)
+    def start(self, store, **readers):
+        self.server = management_api.make_server(store, self.credential, 0, **readers)
         thread = threading.Thread(target=self.server.serve_forever, args=(0.01,))
         thread.start()
         self.addCleanup(self.server.server_close)

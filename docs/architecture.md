@@ -333,3 +333,12 @@ validation results. The [owning design](p17a-design.md) records retry and
 migration semantics. [P17b](p17b-design.md) extends the same trust boundary to
 signed controller publication and isolated archive replay. Per-job progress is
 a projection of the verified controller or replay journal.
+
+P19 uses the A05–A08 administration boundary for read-only investigation and
+explicit replay. PostgreSQL stores bounded sampled archive offsets. The API
+reads P13c tagged decisions and a separate projection of verified P15b2 archive
+envelopes. An authenticated content read checks membership and digest before
+returning an original or a bounded preview. Search provides the indexed
+event fields. Management readers coordinate access to the native archive
+reader across the listener and replay worker. Replay preview and execution bind the same archive prefix and keep
+the existing isolated run identity. See the [console design](p19-design.md).

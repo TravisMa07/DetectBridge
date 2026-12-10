@@ -60,9 +60,26 @@ def read_request(path, digest):
     return data
 
 
+def unpack_request(data):
+    """P17 files bind the selection. P19 selections additionally bind the exact archive export."""
+    request = lifecycle.document(data)
+    prefix = None
+    if isinstance(request, dict) and request.get("version") == "console-replay/1":
+        if request.keys() != {"version", "archive_prefix_sha256", "request"}:
+            raise ValueError("invalid_replay_preview")
+        prefix = request["archive_prefix_sha256"]
+        if not isinstance(prefix, str) or not re.fullmatch("[a-f0-9]{64}", prefix):
+            raise ValueError("invalid_replay_preview")
+        request = request["request"]
+    executor.validate(request)
+    return request, prefix
+
+
 def classify_failure(error):
     """Map only known executor diagnostics. Unknown and interrupted outcomes are retryable."""
     category = str(error)
+    if category == "replay_preview_changed":
+        return category
     if category in {"historical_helper_failed", "lifecycle_replay_archive_reader"}:
         return "replay_execution_failed"
     if category in {
@@ -107,21 +124,30 @@ def execute(config, run_id, data, channel):
     # The PG dispatcher can die independently of the executor. The existing
     # workspace lock and same UUID arbitrate a retry against a surviving process.
     try:
-        with tempfile.TemporaryDirectory() as folder:
-            request_path = Path(folder).resolve() / "request.json"
-            request_path.touch(mode=0o600)
-            request_path.write_bytes(data)
-            result = executor.replay(
-                config.archive,
-                config.workspace,
-                request_path,
-                run_id,
-                reader=config.reader,
-                reader_sha256=config.reader_sha256,
-                historical_jar=config.historical_jar,
-                current_jar=config.current_jar,
-                resume=(config.workspace / "runs" / run_id).exists(),
-            )
+        request, prefix = unpack_request(data)
+        from management_archive_read import archive_read
+
+        with archive_read(config.archive):
+            if prefix is not None:
+                from management_replay_bound import replay
+
+                result = replay(config, run_id, request, prefix, history.sha(data))
+            else:
+                with tempfile.TemporaryDirectory() as folder:
+                    request_path = Path(folder).resolve() / "request.json"
+                    request_path.touch(mode=0o600)
+                    request_path.write_bytes(data)
+                    result = executor.replay(
+                        config.archive,
+                        config.workspace,
+                        request_path,
+                        run_id,
+                        reader=config.reader,
+                        reader_sha256=config.reader_sha256,
+                        historical_jar=config.historical_jar,
+                        current_jar=config.current_jar,
+                        resume=(config.workspace / "runs" / run_id).exists(),
+                    )
         channel.send((result, None))
     except ValueError as error:
         channel.send((None, classify_failure(error)))
@@ -134,7 +160,9 @@ def execute(config, run_id, data, channel):
 class ReplayProgress:
     """Check the published contiguous commit chain, without copying results into PG."""
 
-    def __init__(self, config, run_id, request):
+    def __init__(self, config, run_id, request, *, prefix=None, request_digest=None):
+        self.prefix = prefix
+        self.request_digest = request_digest
         self.config = config
         self.run_id = run_id
         self.request = request
@@ -175,6 +203,10 @@ class ReplayProgress:
                 archive=str(self.config.archive),
                 archive_reader_sha256=self.config.reader_sha256,
             )
+            if self.prefix is not None:
+                expected.update(
+                    archive_prefix_sha256=self.prefix, preview_sha256=self.request_digest
+                )
             if not isinstance(spec, dict) or any(spec.get(k) != v for k, v in expected.items()):
                 raise ValueError("replay_spec_binding")
             # Publication is visible immediately after rename, before the publisher
@@ -236,14 +268,13 @@ def run_replay(config: ReplayConfig, job_id, arguments, report_progress, previou
         if str(UUID(job_id)) != job_id or not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError
         data = read_request(config.requests / (digest + ".json"), digest)
-        request = lifecycle.document(data)
-        executor.validate(request)
+        request, prefix = unpack_request(data)
         if request["mode"] != arguments["mode"]:
             raise ValueError
     except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise OperationError("replay_request_invalid") from None
 
-    progress = ReplayProgress(config, job_id, request)
+    progress = ReplayProgress(config, job_id, request, prefix=prefix, request_digest=digest)
     reported: tuple | None = None
 
     def observe(*, executing=False):

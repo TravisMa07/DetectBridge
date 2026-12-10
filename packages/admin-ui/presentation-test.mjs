@@ -38,6 +38,23 @@ for (const state of ["rejected", "superseded"]) {
   const html = renderToStaticMarkup(createElement(JobView, { job }));
   assert.ok(html.includes(state) && html.includes(job.progress.command_sha256));
   assert.equal(html.includes("converged"), false);
-  if (state === "rejected")
-    assert.match(html, /worker-a.*incarnation-b.*Rejected/);
+  if (state === "rejected") assert.match(html, /Worker 1 · Rejected/);
+  const visible = html.replace(/<details>.*?<\/details>/gs, "");
+  assert.ok(!visible.includes(job.progress.command_sha256));
+  assert.ok(
+    !visible.includes("worker-a") && !visible.includes("incarnation-b"),
+  );
+}
+for (const [mode, unit] of [
+  ["historical", "units"],
+  ["current", "schedule steps"],
+]) {
+  const job = {
+    id: "run",
+    operation: "replay",
+    state: "running",
+    progress: { mode, run_id: "run", committed_units: 1, total_units: 2 },
+  };
+  const html = renderToStaticMarkup(createElement(JobView, { job }));
+  assert.ok(html.includes(`1 of 2 ${unit} committed`));
 }

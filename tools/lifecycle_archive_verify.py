@@ -748,8 +748,8 @@ def actual(report, folder, work, profile=None):
         raise ValueError("lifecycle_archive_s12_accepted")
 
 
-def main(profile=None):
-    name = "lifecycle-preservation" if profile else "lifecycle-archive"
+def main(profile=None, *, name=None):
+    name = name or ("lifecycle-preservation" if profile else "lifecycle-archive")
     reports = ROOT / ".cache" / (name + "-qualification")
     attempt = uuid.uuid4().hex
     folder = reports / "attempts" / attempt

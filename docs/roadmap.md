@@ -396,6 +396,8 @@ Historical CI-01 snapshot (superseded by integration status above):
 
 ### P19 — Operations, detections and replay UI
 
+[Operator console design](p19-design.md) and [browser expectations](p19-expectations.md).
+
 - Depends on: P18.
 - Deliver: pipeline health, evidence/detection inspection, quality gaps and replay.
 - Resolve: query boundaries, pagination, retention indicators and metric displays.
@@ -407,7 +409,10 @@ Historical CI-01 snapshot (superseded by integration status above):
 ### P20 — Capacity report
 
 - Depends on: P19.
-- Deliver: repeatable component/end-to-end benchmarks and report.
+- Deliver: repeatable component/end-to-end benchmarks, a report and a Capacity
+  view for completed measured runs. Identify hardware, versions, source mix,
+  distinct rule count, load-generator limits, warm-up and duration. Link
+  throughput, latency, memory and backlog curves to measurement artifacts.
 - Resolve: corpus sizes/mix, supported distinct-rule counts, warm-up, duration,
   load-generation limits and performance regression thresholds.
 - Acceptance: declared hardware and versions, throughput/latency/memory/backlog

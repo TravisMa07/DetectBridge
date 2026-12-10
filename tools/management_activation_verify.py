@@ -14,6 +14,7 @@ def run(q, harness):
         from management_browser_verify import DeploymentBrowser, browser
 
         with tempfile.TemporaryDirectory() as inbox, browser(harness) as drive:
+            drive("link", label="Sources & rules")
             harness.worker_command.extend(["--admin-inbox", str(Path(inbox).resolve())])
             return verify(q, harness, DeploymentBrowser(drive, harness))
     return verify(q, harness)
@@ -133,9 +134,10 @@ def verify(q, harness, operator=None):
     )
     if operator:
         operator.ui("press", label="Load recent jobs")
-        operator.ui("press", label="activate · " + stale["id"])
+        operator.ui("press", label=f"activate · job {stale['sequence']}")
         operator.ui("alert", text="activation precondition failed")
-        operator.ui("press", label="prepare_candidate · " + proposal_b["request_id"])
+        prepared_job = harness.get(proposal_b["request_id"])
+        operator.ui("press", label=f"prepare candidate · job {prepared_job['sequence']}")
     activated_b = inspect(publish("activate", args(proposal_b, active)), "converged")
     rollback = prepare("A", "rollback")
     restored = inspect(publish("rollback", args(rollback, activated_b)), "converged")

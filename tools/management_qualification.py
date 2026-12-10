@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psycopg
 from management_api import make_server, secret
+from management_reviewed import ReviewedInputs
 from management_store import Store
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
@@ -68,7 +69,9 @@ def private_file(path, value):
 
 
 @contextlib.contextmanager
-def management_harness(candidate, *, runtime_root=None, replay_config=None):
+def management_harness(
+    candidate, *, runtime_root=None, replay_config=None, reviewed_catalog=None, archive=None
+):
     admin = secret(os.environ["DETECTBRIDGE_TEST_PG_DSN_FILE"])
     schema = sql.Identifier("management_verify_" + uuid.uuid4().hex)
     with psycopg.connect(admin, autocommit=True) as conn, contextlib.ExitStack() as stack:
@@ -103,7 +106,15 @@ def management_harness(candidate, *, runtime_root=None, replay_config=None):
                 json.dumps(dataclasses.asdict(replay_config), default=str),
             )
             command += ["--replay-config", str(directory / "replay.json")]
-        with make_server(store, directory / "credential", 0) as server:
+        reviewed = ReviewedInputs(reviewed_catalog) if reviewed_catalog is not None else None
+        with make_server(
+            store,
+            directory / "credential",
+            0,
+            reviewed=reviewed,
+            archive=archive,
+            replay_config=replay_config,
+        ) as server:
             thread = threading.Thread(target=server.serve_forever, args=(0.05,))
             thread.start()
             try:

@@ -37,6 +37,49 @@ def browser(harness):
             writer.close()
 
 
+def verify_live_paging(harness, cases, added_case, publish_new):
+    """Keep page one open across admission, archive drain and verified catalog refresh."""
+    expected = {c["run_id"]: c["expected"]["event_id"] for c in cases}
+    original_runs = set(expected)
+    with browser(harness) as ui:
+        ui("link", label="Events & detections")
+        ui("input", label="Source", value="synthetic-p11/synthetic-origin")
+        ui("select", label="Page size", value="2")
+        ui("press", label="Apply filters")
+
+        def collect(first):
+            rows = list(first["rows"])
+            page = first
+            while page["more"] and len(rows) <= len(expected) + 2:
+                ui("link", label="Next page")
+                page = ui("timeline")
+                assert len(page["rows"]) > 0
+                rows.extend(page["rows"])
+            assert not page["more"]
+            assert len(rows) == len({r["id"] for r in rows})
+            return rows
+
+        # Anchor page one to an immutable prefix before the producer admits the new occurrence.
+        first = ui("timeline")
+        assert len(first["rows"]) == 2 and first["more"]
+        publish_new()
+        pinned = collect(first)
+        assert {r["run"] for r in pinned} == original_runs and len(pinned) == len(cases)
+        assert all(r["event"] == expected[r["run"]] for r in pinned)
+        old_ids = {r["id"] for r in pinned}
+        ui("press", label="Refresh timeline")
+        fresh = collect(ui("timeline"))
+        expected[added_case["run_id"]] = added_case["expected"]["event_id"]
+        assert {r["run"]: r["event"] for r in fresh} == expected
+        assert len(fresh) == len(expected) and old_ids < {r["id"] for r in fresh}
+        return dict(
+            pinned_occurrences=len(old_ids),
+            fresh_occurrences=len(fresh),
+            inserted_run=added_case["run_id"],
+            page_size=2,
+        )
+
+
 class DeploymentBrowser:
     def __init__(self, drive, harness):
         self.ui = drive
@@ -63,7 +106,7 @@ class DeploymentBrowser:
     def observe(self, snapshot):
         self.ui("text", text=snapshot["state"], exact=True)
         self.ui("text", text=snapshot["command_sha256"], exact=True)
-        for person in snapshot["participants"]:
+        for index, person in enumerate(snapshot["participants"], start=1):
             status = (
                 "Rejected"
                 if person["rejected"]
@@ -73,6 +116,11 @@ class DeploymentBrowser:
             )
             self.ui(
                 "text",
-                text=f"{person['worker_id']} / {person['incarnation']} · {status}",
+                text=f"Worker {index} · {status}",
+                exact=True,
+            )
+            self.ui(
+                "text",
+                text=f"Worker {index} · {person['worker_id']} / {person['incarnation']}",
                 exact=True,
             )

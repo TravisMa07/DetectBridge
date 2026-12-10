@@ -27,6 +27,21 @@ class MaintenanceGateTests(unittest.TestCase):
         commands = "\n".join(s.get("run", "") for s in steps)
         self.assertIn("uv run --locked python tools/dev.py maintenance", commands)
         self.assertIn("uv run --locked python tools/archive_maintenance_verify.py", commands)
+        browser = next(
+            i for i, step in enumerate(steps) if step.get("id") == "retention-console-qualification"
+        )
+        self.assertIn("tools/management_test_postgres.sh", steps[browser]["run"])
+        self.assertIn("management_retention_verify.py --browser", steps[browser]["run"])
+        self.assertTrue(
+            any("playwright/cli.js install" in step.get("run", "") for step in steps[:browser])
+        )
+        proof = next(
+            step
+            for step in steps
+            if step.get("with", {}).get("name") == "p19-managed-retirement-browser"
+        )
+        self.assertEqual(proof["with"]["path"], ".cache/p19-retention/*/summary.json")
+        self.assertEqual(proof["with"]["if-no-files-found"], "error")
         restore = next(i for i, s in enumerate(steps) if s.get("id") == "prepared-gradle-cache")
         guard = next(
             i for i, s in enumerate(steps) if s.get("id") == "require-prepared-gradle-cache"
@@ -43,6 +58,18 @@ class MaintenanceGateTests(unittest.TestCase):
         from classify_changes import needs_maintenance
 
         for path in (
+            "packages/admin-ui/Events.tsx",
+            "packages/admin-ui/browser.mjs",
+            "tools/management_retention_verify.py",
+            "tools/management_retention_browser.py",
+            "tools/management_api.py",
+            "tools/management_rule_explanation.py",
+            "tools/management_search_plan.py",
+            "tools/management_search.py",
+            "tools/management_test_postgres.sh",
+            "tools/management_sql/004_observations.sql",
+            "deploy/management/requirements.txt",
+            "package-lock.json",
             "tools/archive_maintenance.py",
             "tools/archive_profiles.py",
             "tools/archive_maintenance_verify.py",

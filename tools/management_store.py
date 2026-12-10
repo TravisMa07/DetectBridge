@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 _SQL = Path(__file__).with_name("management_sql")
-_MIGRATIONS = ("001_jobs.sql", "002_job_attempts.sql", "003_progress.sql")
+_MIGRATIONS = ("001_jobs.sql", "002_job_attempts.sql", "003_progress.sql", "004_observations.sql")
 # Database-local advisory keys reserved for management schema changes and execution.
 _SCHEMA_LOCK = 0x44425031374D
 _WORKER_LOCK = 0x444250313757
@@ -49,6 +49,7 @@ class OperationError(Exception):
             "activation_worker_rejected",
             "activation_superseded",
             "replay_request_invalid",
+            "replay_preview_changed",
             "replay_selection_invalid",
             "replay_integrity_failed",
             "replay_execution_failed",
@@ -108,6 +109,40 @@ class Store:
                 version = row["version"]
             for filename in _MIGRATIONS[version:]:
                 connection.execute((_SQL / filename).read_text(encoding="utf-8"))
+
+    def record_observation(self, observed_at, sample):
+        slot = observed_at // 15
+        with self._connect() as connection, connection.transaction():
+            connection.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK,))
+            connection.execute(
+                "INSERT INTO management_archive_observations VALUES (%s,%s,%s) "
+                "ON CONFLICT (slot) DO UPDATE SET observed_at=EXCLUDED.observed_at, "
+                "sample=EXCLUDED.sample WHERE management_archive_observations.observed_at "
+                "<= EXCLUDED.observed_at",
+                (slot, observed_at, Jsonb(sample) if sample is not None else None),
+            )
+            connection.execute(
+                "DELETE FROM management_archive_observations WHERE slot <= "
+                "(SELECT max(slot) FROM management_archive_observations) - 5760"
+            )
+
+    def observations(self, start, end):
+        with self._connect() as connection, connection.transaction():
+            connection.execute("SET LOCAL statement_timeout = '4s'")
+            prior = connection.execute(
+                "SELECT observed_at, sample FROM management_archive_observations "
+                "WHERE observed_at < %s AND observed_at >= %s ORDER BY slot DESC LIMIT 1",
+                (start, end - 86400),
+            ).fetchall()
+            return (
+                prior
+                + connection.execute(
+                    "SELECT observed_at, sample FROM management_archive_observations "
+                    "WHERE slot BETWEEN %s AND %s AND observed_at >= %s AND observed_at < %s "
+                    "ORDER BY slot",
+                    (start // 15, end // 15, start, end),
+                ).fetchall()
+            )
 
     def bind_candidate_store(self, store_id: str):
         """Refuse to replay a durable job against a different lifecycle journal."""

@@ -12,7 +12,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 
 class RequestError(ValueError):
@@ -21,7 +21,7 @@ class RequestError(ValueError):
         self.code = code
 
 
-def secret(path):
+def secret(path, *, maximum=4096):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
@@ -29,10 +29,17 @@ def secret(path):
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != os.getuid()
             or info.st_mode & 0o077
-            or not 1 <= info.st_size <= 4096
+            or not 1 <= info.st_size <= maximum
         ):
             raise ValueError("private_file_required")
-        return handle.read(4097).decode("ascii").rstrip("\n")
+        data = handle.read(maximum + 1)
+        if len(data) > maximum:
+            raise ValueError("private_file_too_large")
+        return data.decode("utf-8").rstrip("\n")
+
+
+def source_name(source):
+    return "/".join(quote(source[k], safe="") for k in ("namespace", "instance"))
 
 
 def identifier(value):
@@ -100,7 +107,17 @@ def replay_settings(path):
     ), binding
 
 
-def make_server(store, credential, port):
+def make_server(
+    store,
+    credential,
+    port,
+    *,
+    archive=None,
+    replay_config=None,
+    search=None,
+    reviewed=None,
+    retention=None,
+):
     class Handler(BaseHTTPRequestHandler):
         server: HTTPServer
         timeout = 5
@@ -160,28 +177,114 @@ def make_server(store, credential, port):
             except ValueError:
                 raise RequestError(400, "invalid_page") from None
 
-        def submit(self):
-            key = identifier(self.header("Idempotency-Key"))
-            if not key:
-                raise RequestError(400, "invalid_idempotency_key")
+        def json_body(self, maximum):
             if self.header("Content-Type").lower() != "application/json":
                 raise RequestError(415, "json_required")
             length = self.header("Content-Length")
             if self.header("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,10}", length):
                 raise RequestError(400, "invalid_framing")
-            if int(length) > 4096:
+            if int(length) > maximum:
                 raise RequestError(413, "body_too_large")
             data = self.rfile.read(int(length))
             try:
                 if len(data) != int(length):
                     raise ValueError
                 body = json.loads(data.decode("utf-8"), object_pairs_hook=object_fields)
-                if not valid_job(body):
+                if not isinstance(body, dict):
                     raise ValueError
             except (ValueError, RecursionError):
                 raise RequestError(400, "invalid_request") from None
+            return body
+
+        def submit(self):
+            key = identifier(self.header("Idempotency-Key"))
+            if not key:
+                raise RequestError(400, "invalid_idempotency_key")
+            body = self.json_body(4096)
+            if not valid_job(body):
+                raise RequestError(400, "invalid_request")
             job, created = store.submit(body["operation"], body["arguments"], key)
             return (202 if created else 200), job
+
+        def console(self, path, query):
+            try:
+                args = object_fields(
+                    parse_qsl(query, strict_parsing=True, keep_blank_values=True, max_num_fields=20)
+                )
+                if len(query) > 8192 or any(len(v) > 4096 for v in args.values()):
+                    raise ValueError
+            except ValueError:
+                raise RequestError(400, "invalid_query") from None
+            if self.command == "POST" and path == "replay-previews" and not query:
+                if archive is None:
+                    raise RequestError(503, "archive_not_configured")
+                return 200, archive.preview(self.json_body(1024 * 1024))
+            if self.command != "GET":
+                raise RequestError(404, "not_found")
+            if path == "observations":
+                from management_observations import series
+
+                now = int(time.time())
+                try:
+                    if set(args) - {"start", "end", "topic"}:
+                        raise ValueError
+                    end = int(args.get("end", now + 1))
+                    start = int(args.get("start", end - 900))
+                    topic = args.get("topic")
+                    if not (now - 86400 <= start < end <= now + 1 and end - start <= 86400):
+                        raise ValueError
+                    if topic is not None and not re.fullmatch(r"[A-Za-z0-9._-]{1,249}", topic):
+                        raise ValueError
+                except ValueError:
+                    raise RequestError(400, "invalid_window") from None
+                result = series(store.observations(start, end), start, end, now, topic)
+                return 200, dict(start=start, end=end, **result)
+            if path == "reviewed-inputs":
+                if reviewed is None:
+                    raise RequestError(503, "reviewed_catalog_not_configured")
+                return 200, reviewed.page(args)
+            if path == "volume":
+                if search is None:
+                    raise RequestError(503, "search_not_configured")
+                return 200, search.volume(args)
+            if path == "events" or path.startswith("events/"):
+                profile = args.get("profile", "archive")
+                if profile not in ("archive", "search"):
+                    raise RequestError(400, "invalid_profile")
+                reader = search if profile == "search" else archive
+                if reader is None:
+                    raise RequestError(503, profile + "_not_configured")
+                if path == "events":
+                    return 200, reader.events(args)
+                row = reader.detail(unquote(path[7:]), args)
+                if profile == "search" and retention is not None:
+                    row = retention.enrich(row)
+                return 200, row
+            match = re.fullmatch(r"originals/([0-9a-f]{64})", path)
+            if match:
+                if archive is None:
+                    raise RequestError(503, "archive_not_configured")
+                return 200, archive.original(match[1], args)
+            if path == "inputs":
+                if archive is None:
+                    raise RequestError(503, "archive_not_configured")
+                return 200, archive.inputs(args)
+            match = re.fullmatch(r"replays/([^/]+)/results", path)
+            if match and identifier(match[1]):
+                from management_replay_results import page
+
+                if replay_config is None:
+                    raise RequestError(503, "replay_not_configured")
+                try:
+                    offset, limit = int(args.get("offset", 0)), int(args.get("limit", 25))
+                    if set(args) - {"limit", "offset"} or not (
+                        0 <= offset <= 512 and 1 <= limit <= 100
+                    ):
+                        raise ValueError
+                except ValueError:
+                    raise RequestError(400, "invalid_page") from None
+                return 200, page(replay_config, store, match[1], offset=offset, limit=limit)
+            raise RequestError(404, "not_found")
 
         def route(self):
             self.authorize()
@@ -190,6 +293,11 @@ def make_server(store, credential, port):
                 raise RequestError(400, "invalid_target")
             if self.command == "POST" and url.path == "/v1/jobs" and not url.query:
                 return self.submit()
+            if url.path.startswith("/v1/console/"):
+                status, payload = self.console(url.path[len("/v1/console/") :], url.query)
+                if len(json.dumps(payload).encode()) > 1024 * 1024:
+                    raise RequestError(413, "console_response_limit")
+                return status, payload
             if self.command == "GET":
                 if url.path in ("/v1/jobs", "/v1/audit"):
                     page = self.pagination(url.query)
@@ -254,6 +362,13 @@ def main():
     serve = commands.add_parser("serve")
     serve.add_argument("--credential-file", type=Path, required=True)
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--replay-config", type=Path)
+    serve.add_argument("--search-config", type=Path)
+    serve.add_argument("--reviewed-catalog", type=Path)
+    serve.add_argument("--retention-receipts", type=Path)
+    observer = commands.add_parser("observe")
+    observer.add_argument("--runtime-root", required=True, type=Path)
+    observer.add_argument("--once", action="store_true")
     worker = commands.add_parser("worker")
     worker.add_argument("--root", required=True)
     worker.add_argument("--authority", required=True)
@@ -265,8 +380,50 @@ def main():
     args = parser.parse_args()
     store = Store(secret(args.dsn_file))
     store.migrate()
+    if args.command == "observe":
+        from lifecycle_runtime import Runtime, runtime_binding
+        from management_observations import collect
+
+        runtime = Runtime(args.runtime_root)
+        with runtime._locked():
+            runtime._load()
+            store.bind_worker_config("activation", runtime_binding(runtime._common()))
+        collect(runtime, store, once=args.once)
     if args.command == "serve":
-        with make_server(store, args.credential_file, args.port) as server:
+        from contextlib import ExitStack
+
+        from management_reviewed import ReviewedInputs
+        from management_search import Search
+
+        with ExitStack() as stack:
+            config = archive = None
+            if args.replay_config:
+                from management_archive_console import ArchiveConsole
+
+                config, binding = replay_settings(args.replay_config)
+                store.bind_worker_config("replay", binding)
+                archive = ArchiveConsole(config)
+                archive.start()
+                stack.callback(archive.close)
+            search = Search(args.search_config) if args.search_config else None
+            reviewed = ReviewedInputs(args.reviewed_catalog) if args.reviewed_catalog else None
+            retention = None
+            if args.retention_receipts:
+                from management_retention import RetentionReceipts
+
+                retention = RetentionReceipts(args.retention_receipts)
+            server = stack.enter_context(
+                make_server(
+                    store,
+                    args.credential_file,
+                    args.port,
+                    archive=archive,
+                    replay_config=config,
+                    search=search,
+                    reviewed=reviewed,
+                    retention=retention,
+                )
+            )
             server.serve_forever()
     if args.command == "worker":
         candidate = CandidateStore(args.root, args.authority, args.evaluator_jar)
@@ -323,6 +480,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Reader modules import RequestError from management_api even on direct CLI startup.
+    sys.modules["management_api"] = sys.modules[__name__]
     try:
         main()
     except Exception:

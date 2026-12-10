@@ -106,7 +106,7 @@ class DeploymentBrowser:
     def observe(self, snapshot):
         self.ui("text", text=snapshot["state"], exact=True)
         self.ui("text", text=snapshot["command_sha256"], exact=True)
-        for person in snapshot["participants"]:
+        for index, person in enumerate(snapshot["participants"], start=1):
             status = (
                 "Rejected"
                 if person["rejected"]
@@ -116,6 +116,11 @@ class DeploymentBrowser:
             )
             self.ui(
                 "text",
-                text=f"{person['worker_id']} / {person['incarnation']} · {status}",
+                text=f"Worker {index} · {status}",
+                exact=True,
+            )
+            self.ui(
+                "text",
+                text=f"Worker {index} · {person['worker_id']} / {person['incarnation']}",
                 exact=True,
             )

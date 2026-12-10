@@ -134,9 +134,10 @@ def verify(q, harness, operator=None):
     )
     if operator:
         operator.ui("press", label="Load recent jobs")
-        operator.ui("press", label="activate · " + stale["id"])
+        operator.ui("press", label=f"activate · job {stale['sequence']}")
         operator.ui("alert", text="activation precondition failed")
-        operator.ui("press", label="prepare_candidate · " + proposal_b["request_id"])
+        prepared_job = harness.get(proposal_b["request_id"])
+        operator.ui("press", label=f"prepare candidate · job {prepared_job['sequence']}")
     activated_b = inspect(publish("activate", args(proposal_b, active)), "converged")
     rollback = prepare("A", "rollback")
     restored = inspect(publish("rollback", args(rollback, activated_b)), "converged")

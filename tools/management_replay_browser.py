@@ -185,6 +185,7 @@ def verify_browser(harness, config, expected, report, *, delayed_topic=None, adv
                 input_count=len(trace["members"]),
                 original_logs_verified=trace["original_logs_verified"],
                 explained_rule_field=trace["explained_rule_field"],
+                graph=trace["graph"],
                 archive_unchanged=True,
                 interrupted_current_resumed=True,
                 unavailable_result_checked=True,

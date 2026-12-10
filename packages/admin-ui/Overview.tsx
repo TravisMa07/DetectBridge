@@ -83,6 +83,8 @@ function EventVolume({
       snapshot: null,
       cursor: null,
       event: null,
+      node: null,
+      member: null,
       rule: null,
       outcome: null,
     });
@@ -212,6 +214,8 @@ export function Overview({
       start: p?.start ?? windowStart,
       end: p?.end ?? windowEnd,
       event: null,
+      node: null,
+      member: null,
       cursor: null,
       snapshot: null,
       offset_start: p?.offset_start,

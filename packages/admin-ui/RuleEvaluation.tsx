@@ -184,6 +184,8 @@ export function RuleEvaluation({
           <article
             aria-label="Why this rule matched"
             tabIndex={-1}
+            data-inspector="match"
+            data-index={i}
             className="matched-rule"
             key={match.detection_id ?? i}
           >
@@ -203,8 +205,8 @@ export function RuleEvaluation({
                   (limited && !evidence
                     ? "This event exceeded the explanation display limit."
                     : projection
-                    ? "The search projection has no verified rule condition for this match."
-                    : "The original rule condition is unavailable for this match.")}
+                      ? "The search projection has no verified rule condition for this match."
+                      : "The original rule condition is unavailable for this match.")}
               </p>
             )}
             {scope && <p className="scope">Rule applies to {scope}</p>}

@@ -24,7 +24,7 @@ import lifecycle_replay as executor
 import yaml
 from management_api import RequestError, source_name
 from management_archive_read import archive_read
-from management_log_fields import normalized_fields
+from management_log_fields import normalized_fields, pipeline_diagnostics
 from management_replay import read_request
 from management_rule_explanation import explain, rule_source, unavailable
 
@@ -357,18 +357,23 @@ def project(header, rows, graph, prefix, objects=None):
         worker, run = env["worker_id"], meta["run_id"]
         decision = (worker, run, doc["processing_id"])
         reasons = set()
-        members = []
+        members: list[dict] = []
+        linked_member_indices = []
+        member_previews = []
+        linked_manifest_output_id = None
         first_excerpt = None
         wire_times = defaultdict(list)
         for member in meta["evidence"]:
             record = member["record_id"]
             eligible = admissions[(worker, run, record)]
             reference = None
+            preview = None
             if len(eligible) == 1:
                 key = eligible[0]
                 value = graph["inputs"][key]
                 reference = physical[key]
-                if value["raw"]["evidence"] != member["evidence"]:
+                same_evidence = value["raw"]["evidence"] == member["evidence"]
+                if not same_evidence:
                     reasons.add("evidence_mismatch")
                 else:
                     represented.add(key)
@@ -382,10 +387,15 @@ def project(header, rows, graph, prefix, objects=None):
                     for receipt, envelope in receipts[key]
                 ):
                     reasons.add("receipt_unavailable")
+                elif same_evidence:
+                    linked_member_indices.append(len(members))
+                    if key in excerpt:
+                        preview = excerpt[key][:96]
                 wire_times[key[0]].append((key[1], locations[key]["timestamp"]))
             else:
                 reasons.add("ambiguous_input" if eligible else "input_unavailable")
             members.append(public_member(record, member["evidence"], reference))
+            member_previews.append(preview)
 
         output_coords = [coord, *related[decision]]
         kind = {
@@ -409,13 +419,16 @@ def project(header, rows, graph, prefix, objects=None):
                     reasons.add("membership_mismatch")
                 else:
                     output_coords.extend(links)
+                    if envelope["command_sha256"] == env["command_sha256"]:
+                        linked_manifest_output_id = envelope["output_id"]
             else:
                 reasons.add("manifest_unavailable")
         elif kind == "audit":
             reasons.add("manifest_unavailable")
 
         matches = {}
-        verified_detections: dict[str, int] = defaultdict(int)
+        declared_matches = {m["detection_id"]: (m["id"], m["revision"]) for m in doc["matches"]}
+        detection_links: dict[str, list[dict | None]] = defaultdict(list)
         diagnostics: dict[str, int] = {}
         outputs = []
         for where in sorted(output_coords):
@@ -433,8 +446,6 @@ def project(header, rows, graph, prefix, objects=None):
                 continue
             if out["kind"] == "detection":
                 matches[inner["detection_id"]] = (inner["rule"]["id"], inner["rule"]["revision"])
-                if inner["attribution"] == doc["attribution"]:
-                    verified_detections[inner["detection_id"]] += 1
             if out["kind"] == "processing":
                 diagnostics[inner["category"]] = (
                     diagnostics.get(inner["category"], 0) + inner["rule_set"]["count"]
@@ -444,11 +455,27 @@ def project(header, rows, graph, prefix, objects=None):
             )
             if out["kind"] == "processing":
                 link.update(category=inner["category"], rule_set=inner["rule_set"])
+            if out["kind"] == "detection":
+                identity = inner["detection_id"]
+                agrees = (
+                    inner["attribution"] == doc["attribution"]
+                    and out["plan_sha256"] == env["plan_sha256"]
+                    and out["bundle_sha256"] == env["bundle_sha256"]
+                    and out["inner_key"] == identity
+                    and declared_matches.get(identity) == matches[identity]
+                )
+                detection_links[identity].append(link if agrees else None)
             outputs.append(link)
             wire_times[where[0]].append((where[1], locations[where]["timestamp"]))
         if len({o["id"] for o in outputs}) != len(outputs):
             reasons.add("ambiguous_output")
-        if matches != {m["detection_id"]: (m["id"], m["revision"]) for m in doc["matches"]}:
+        attested = set()
+        if "ambiguous_output" not in reasons:
+            for identity, candidates in detection_links.items():
+                if len(candidates) == 1 and candidates[0] is not None:
+                    candidates[0]["matched_detection_id"] = identity
+                    attested.add(identity)
+        if matches != declared_matches:
             reasons.add("incomplete_detections")
         if any(
             diagnostics.get(cat, 0) != doc["counts"][cat]
@@ -491,9 +518,7 @@ def project(header, rows, graph, prefix, objects=None):
                 rule,
                 event,
                 doc["attribution"]["evaluator"],
-                verified_detections[identity] == 1
-                and "ambiguous_output" not in reasons
-                and matches.get(identity) == (match["id"], match["revision"]),
+                identity in attested,
             )
             cost = len(history.encoded(proof)) + len(uid) + len(identity)
             yaml_bytes = len(history.encoded(proof["rule_yaml"])) if "rule_yaml" in proof else 0
@@ -521,6 +546,10 @@ def project(header, rows, graph, prefix, objects=None):
             source=source_name(src),
             time=event["@timestamp"],
             time_basis=meta["time"]["basis"],
+            pipeline_diagnostics=pipeline_diagnostics(meta),
+            linked_member_indices=linked_member_indices,
+            member_previews=member_previews,
+            linked_manifest_output_id=linked_manifest_output_id,
             arrival_time=utc_millis(arrival),
             counts=doc["counts"],
             matches=public_matches,
@@ -900,6 +929,8 @@ class ArchiveConsole:
         size = 0
         for _, row in found[pos : pos + limit]:
             item = dict(row) if inputs else {k: row[k] for k in SUMMARY if k in row}
+            item.pop("pipeline_diagnostics", None)
+            item.pop("member_previews", None)
             if failed:
                 item["availability"] = row_availability(row, failed, original_issue)
                 item["log_excerpt"] = None
@@ -952,6 +983,8 @@ class ArchiveConsole:
             availability=row_availability(row, failure, original_issue),
             log_excerpt=None if failure else row.get("log_excerpt"),
         )
+        if failure:
+            detail.pop("member_previews", None)
         # Preserve every existing match identity even when the full condition set exceeds
         # the response ceiling. Reserve space for a single explicit overflow indicator.
         room = history.MIB - 8192 - len(history.encoded(dict(detail, matches=row["matches"]))) - 32

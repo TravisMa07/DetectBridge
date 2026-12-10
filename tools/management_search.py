@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import yaml
 from management_api import RequestError, object_fields, secret, source_name
-from management_log_fields import SEARCH_FIELDS, normalized_fields
+from management_log_fields import SEARCH_FIELDS, normalized_fields, pipeline_diagnostics
 from management_rule_explanation import unavailable
 from management_search_plan import SearchPlan
 
@@ -62,6 +62,12 @@ DETAIL = SUMMARY + [
     "manifest",
     "first_input",
     "time.basis",
+    "time.quality",
+    "time.source_utc",
+    "time.first_observed",
+    "quality.integrity",
+    "quality.eligibility",
+    "quality.diagnostics",
 ]
 
 
@@ -339,6 +345,7 @@ class Search:
             policies=[],
             projection_input=fields(src.get("first_input", {}), LOCATION),
             time_basis=src.get("time", {}).get("basis"),
+            pipeline_diagnostics=pipeline_diagnostics(src),
         )
         return row
 

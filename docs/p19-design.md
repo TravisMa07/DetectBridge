@@ -26,6 +26,15 @@ establish it. A successful OR can leave the individual branch unknown.
 The operator can expand the original Sigma source when its revision is
 verified. An unavailable plan leaves the recorded detection accessible.
 
+The interactive workflow graph scopes every node to one occurrence and its
+snapshot. Physical input edges require the matching original and receipt.
+An assembly edge requires the same command, manifest digest and ordered
+membership. A physical detection edge requires a unique matching output
+with the same event, processing identity, attributed command, plan, bundle
+and rule revision. Search displays its projected references. Late dispositions
+retain their own occurrence. The detailed trace remains available through
+keyboard navigation and when the graph reaches its display limit.
+
 ## Which evidence can answer each question?
 
 | Operator question | Producer, identity and time basis | Granularity and retention boundary |

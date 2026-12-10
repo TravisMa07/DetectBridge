@@ -393,11 +393,13 @@ class ArchiveConsoleTests(unittest.TestCase):
             summary = self.server.events({})["items"][0]
             self.assertNotIn("explanation", summary["matches"][0])
             self.assertNotIn("rule_yaml", json.dumps(summary))
-            return self.server.detail(summary["id"], {"snapshot": catalog.digest})["matches"][0][
-                "explanation"
+            detail = self.server.detail(summary["id"], {"snapshot": catalog.digest})
+            return detail["matches"][0]["explanation"], [
+                o["matched_detection_id"] for o in detail["outputs"] if "matched_detection_id" in o
             ]
 
-        proof = inspect([tagged, detection])
+        proof, links = inspect([tagged, detection])
+        self.assertEqual(links, ["detection"])
         self.assertEqual(proof["condition"]["observed"], 31)
         self.assertEqual(proof["rule_yaml"], rule_yaml)
         for records in (
@@ -408,7 +410,8 @@ class ArchiveConsoleTests(unittest.TestCase):
             [tagged, dict(detection, document=dict(detection["document"], event_id="other-event"))],
             [tagged, dict(detection, document=dict(detection["document"], attribution={}))],
         ):
-            unlinked = inspect(records)
+            unlinked, links = inspect(records)
+            self.assertEqual(links, [])
             self.assertEqual(unlinked["status"], "unavailable")
             self.assertNotIn("condition", unlinked)
             self.assertNotIn("rule_yaml", unlinked)

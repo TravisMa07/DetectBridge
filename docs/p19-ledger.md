@@ -141,6 +141,32 @@ accessible. Sanitized report SHA-256:
 An additional local OpenSearch node timed out during startup. The hosted
 P13c gate exercises the real TLS transport and production writer together.
 
+## Owner review — detection workflow and pipeline diagnostics
+
+Commit `196ecc8` froze the graph relationships for the retained audit case.
+The verified P16 occurrence produced 11 nodes and 10 edges. The five inputs
+were SYSCALL, EXECVE, CWD, PATH and PATH at offsets 0 through 4. They linked
+to one ordered manifest, then to the normalized event and its evaluation.
+The evaluation had a tagged output and one matched rule with a linked
+physical detection. The separate late EOE input linked to a receipt and a
+preservation diagnostic. Its graph contained three nodes and two edges.
+
+Desktop and narrow-screen Chromium checks exercised graph selection, raw
+evidence, rule and Sigma inspection, focus restoration and browser Back.
+The diagnostics reported sufficient integrity, eligible evaluation and
+timeout closure. The source timestamp was 2026-01-01T00:00:00.001Z; first
+observation was 2026-01-01T00:00:01Z. This occurrence supplied no received
+or processed timestamp. The model regressions cover ambiguous outputs,
+partial evidence, indexed references and bounded node and edge counts.
+All 85 management tests passed locally with PostgreSQL and Chromium enabled.
+The repository check ran 591 tests with 19 opt-in skips and passed lint,
+formatting and static type checks. An initial graph run stopped at the final
+worker dispatch. The complete rerun verified five original previews on
+desktop and mobile, exact detection identity, late disposition, historical
+replay and interrupted current replay recovery. Attempt
+`4c3f00f658bc4993aad8ac5ee2098420` produced sanitized report SHA-256
+`e4c69b1142e43a6aee5a77cb81d47e2d36c785f6da2481c379f7fce9862b40cf`.
+
 ## Reproduction
 
 The native journey uses an isolated PostgreSQL database, freshly provisioned

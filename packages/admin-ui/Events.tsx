@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   Facts,
@@ -13,6 +13,12 @@ import {
 
 import { RuleEvaluation, type Match } from "./RuleEvaluation";
 export type { Match } from "./RuleEvaluation";
+import { WorkflowGraph } from "./WorkflowGraph";
+import { buildEvidenceGraph, type EvidenceNode } from "./evidenceGraph";
+import {
+  PipelineDiagnostics,
+  type PipelineDiagnosticData,
+} from "./PipelineDiagnostics";
 export type Ref = {
   topic: string;
   offset: number;
@@ -64,6 +70,10 @@ export type EventRow = {
   availability: string;
 };
 export type EventDetail = EventRow & {
+  pipeline_diagnostics?: PipelineDiagnosticData;
+  member_previews?: (string | null)[];
+  linked_member_indices?: number[];
+  linked_manifest_output_id?: string | null;
   explanations_limited?: boolean;
   dispositions?: { kind: string; action?: string; code?: string }[];
   unit_id?: string | null;
@@ -82,6 +92,7 @@ export type EventDetail = EventRow & {
     category?: string;
     rule_set?: unknown;
     inner_key?: string;
+    matched_detection_id?: string;
   }[];
   command_sha256?: string | null;
   versions?: Record<string, unknown>;
@@ -126,6 +137,7 @@ const filterKeys = [
 ] as const;
 const clearSelection = {
   cursor: null,
+  node: null,
   event: null,
   member: null,
   snapshot: null,
@@ -349,17 +361,19 @@ function InputNode({
     data.record_id === member.record_id &&
     data.evidence_sha256 === member.evidence_sha256;
   return (
-    <details open>
+    <details open data-inspector="member" tabIndex={-1}>
       <summary>Input records</summary>
       {members.length > 1 && (
         <label>
           Original record
           <select
+            data-member-selector=""
             aria-label="Original record"
             value={selected}
             onChange={(e) => {
               location.hash = link(params, "events", {
                 member: Number(e.target.value),
+                node: null,
               });
             }}
           >
@@ -413,7 +427,17 @@ function InputNode({
           requires a verified archive occurrence.
         </p>
       )}
-      <Normalized row={d} projection={profile === "search"} />
+      <div data-inspector="normalized" tabIndex={-1}>
+        {Object.keys(d.normalized ?? {}).length > 0 ? (
+          <Normalized row={d} projection={profile === "search"} />
+        ) : (
+          d.event_id && (
+            <p className="scope">
+              Normalized event fields are unavailable for this occurrence.
+            </p>
+          )
+        )}
+      </div>
       {d.retention_status === "unavailable" && (
         <p className="notice" role="status">
           Managed archive receipts unavailable
@@ -459,17 +483,93 @@ function Detail({
   useEffect(() => {
     panel.current?.focus();
   }, [id]);
+  const graph = useMemo(
+    () =>
+      d
+        ? buildEvidenceGraph(d, profile === "search" ? "search" : "archive")
+        : null,
+    [d, profile],
+  );
+  const selected = graph?.nodes.find((n) => n.id === params.get("node"));
+  const lastNode = useRef<string | null>(null);
+  function showInspector(node: EvidenceNode) {
+    const { kind, index } = node.target;
+    const indexed =
+      index != null && ["output", "match", "disposition"].includes(kind);
+    const selector =
+      '[data-inspector="' +
+      kind +
+      '"]' +
+      (indexed ? '[data-index="' + index + '"]' : "");
+    const target = panel.current?.querySelector<HTMLElement>(selector);
+    if (!target) return;
+    for (let el: HTMLElement | null = target; el; el = el.parentElement) {
+      if (el instanceof HTMLDetailsElement) el.open = true;
+    }
+    const first = target.firstElementChild;
+    if (first instanceof HTMLDetailsElement) first.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start", inline: "nearest" });
+  }
+  function returnToGraph(id: string) {
+    const target = Array.from(
+      panel.current?.querySelectorAll<HTMLButtonElement>("[data-node-id]") ??
+        [],
+    ).find((b) => b.dataset.nodeId === id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  useEffect(() => {
+    if (selected) {
+      lastNode.current = selected.id;
+      showInspector(selected);
+    } else if (lastNode.current) {
+      // A manual member change should leave the operator in that selector.
+      if (
+        document.activeElement !==
+        panel.current?.querySelector("[data-member-selector]")
+      )
+        returnToGraph(lastNode.current);
+      lastNode.current = null;
+    }
+  }, [selected?.id]);
+  function inspectNode(node: EvidenceNode) {
+    const href = link(params, "events", {
+      node: node.id,
+      member:
+        node.target.kind === "member"
+          ? (node.target.index ?? 0)
+          : params.get("member"),
+    });
+    if (href === location.hash) showInspector(node);
+    else location.hash = href;
+  }
+
   return (
     <aside
       ref={panel}
       tabIndex={-1}
       className="trace"
       aria-label="Processing trace"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && selected) {
+          e.preventDefault();
+          returnToGraph(selected.id);
+        }
+      }}
     >
       <div className="section-head">
         <h2>Processing trace</h2>
         <button onClick={() => setRefresh((n) => n + 1)}>Refresh trace</button>
-        <a href={link(params, "events", { event: null })}>Close trace</a>
+        <a
+          href={link(params, "events", {
+            event: null,
+            node: null,
+            member: null,
+          })}
+        >
+          Close trace
+        </a>
       </div>
       <State request={result} />
       {d && (
@@ -479,6 +579,37 @@ function Detail({
             {utc(d.time ?? d.arrival_time)} ·{" "}
             <span>{d.availability.replaceAll("_", " ")}</span>
           </p>
+          {graph && (
+            <WorkflowGraph
+              graph={graph}
+              selected={selected?.id ?? null}
+              onInspect={inspectNode}
+              onList={() => {
+                panel.current
+                  ?.querySelector<HTMLElement>(".inspector-head")
+                  ?.focus();
+              }}
+            />
+          )}
+          {d.pipeline_diagnostics && (
+            <PipelineDiagnostics diagnostics={d.pipeline_diagnostics} />
+          )}
+          <div
+            tabIndex={-1}
+            className={
+              "section-head inspector-head" + (selected ? " pinned" : "")
+            }
+          >
+            <h3>Trace details</h3>
+            {selected && (
+              <button
+                className="secondary"
+                onClick={() => returnToGraph(selected.id)}
+              >
+                Return to workflow
+              </button>
+            )}
+          </div>
           {d.matches.length > 0 && (
             <button
               className="secondary"
@@ -505,15 +636,28 @@ function Detail({
               />
             </li>
             {d.assembly && (
-              <li>
-                <RecordDetails
-                  title="Assembly and closure"
-                  value={d.assembly}
-                />
+              <li data-inspector="assembly" tabIndex={-1}>
+                <details>
+                  <summary>Assembly and closure</summary>
+                  <Facts
+                    values={Object.fromEntries(
+                      ["mode", "closure", "quality", "assembler_version"]
+                        .filter((k) => typeof d.assembly?.[k] === "string")
+                        .map((k) => [
+                          k.replaceAll("_", " "),
+                          String(d.assembly?.[k]).replaceAll("_", " "),
+                        ]),
+                    )}
+                  />
+                  <RecordDetails
+                    title="Assembly metadata and identifiers"
+                    value={d.assembly}
+                  />
+                </details>
               </li>
             )}
             {Object.keys(d.counts).length > 0 && (
-              <li>
+              <li data-inspector="evaluation" tabIndex={-1}>
                 <RuleEvaluation
                   counts={d.counts}
                   matches={d.matches}
@@ -528,8 +672,48 @@ function Detail({
                   <summary>Recorded outputs · {d.outputs.length}</summary>
                   <ul>
                     {d.outputs.map((o, i) => (
-                      <li key={i}>
-                        <strong>{o.kind}</strong>
+                      <li
+                        key={i}
+                        data-inspector="output"
+                        data-index={i}
+                        tabIndex={-1}
+                      >
+                        <strong>
+                          {o.kind === "manifest"
+                            ? "Assembly manifest"
+                            : o.kind.replaceAll("_", " ") + " output"}
+                        </strong>
+                        {o.kind === "detection" && (
+                          <p>
+                            {
+                              d.matches.find(
+                                (m) =>
+                                  m.detection_id ===
+                                  (profile === "search"
+                                    ? o.id
+                                    : o.matched_detection_id),
+                              )?.title
+                            }
+                          </p>
+                        )}
+                        {o.kind === "manifest" &&
+                          d.pipeline_diagnostics?.closure && (
+                            <p>
+                              Assembly closed by{" "}
+                              {d.pipeline_diagnostics.closure.replaceAll(
+                                "_",
+                                " ",
+                              )}
+                              .
+                            </p>
+                          )}
+                        {o.reference && (
+                          <p className="scope">
+                            {o.reference.topic} · partition{" "}
+                            {o.reference.partition ?? 0} · offset{" "}
+                            {o.reference.offset}
+                          </p>
+                        )}
                         {o.category && " · " + o.category.replaceAll("_", " ")}
                         <RecordDetails
                           title="Output reference and identifiers"
@@ -547,7 +731,12 @@ function Detail({
                   <summary>Recorded dispositions</summary>
                   <ul>
                     {d.dispositions.map((entry, i) => (
-                      <li key={i}>
+                      <li
+                        key={i}
+                        data-inspector="disposition"
+                        data-index={i}
+                        tabIndex={-1}
+                      >
                         <strong>{entry.kind}</strong> ·{" "}
                         {entry.action ?? entry.code}
                         <RecordDetails
@@ -950,6 +1139,7 @@ export function Events({
                               href={link(params, "events", {
                                 event: row.id,
                                 member: null,
+                                node: null,
                                 snapshot: page.snapshot,
                               })}
                             >
@@ -990,6 +1180,8 @@ export function Events({
                       cursor: page.next_cursor,
                       snapshot: page.snapshot,
                       event: null,
+                      node: null,
+                      member: null,
                     })}
                   >
                     Next page
@@ -997,7 +1189,12 @@ export function Events({
                 )}
                 {params.has("cursor") && (
                   <a
-                    href={link(params, "events", { cursor: null, event: null })}
+                    href={link(params, "events", {
+                      cursor: null,
+                      event: null,
+                      node: null,
+                      member: null,
+                    })}
                   >
                     First page
                   </a>

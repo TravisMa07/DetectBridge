@@ -12,6 +12,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from management_api import RequestError, source_name
+from management_log_fields import pipeline_diagnostics
 from management_observations import series
 from management_reviewed import ReviewedInputs
 from management_search import Search, filters, member
@@ -27,6 +28,42 @@ def position(at, end, head):
             )
         },
     )
+
+
+class PipelineDiagnostics(TestCase):
+    def test_recorded_findings_clocks_and_bounded_detail(self):
+        clock = {
+            "quality": "missing",
+            "basis": "first_observed",
+            "first_observed": "2026-01-01T00:00:00Z",
+        }
+        findings = [
+            {"code": "timestamp_missing", "field": "/@timestamp", "private": "withheld"}
+        ] * 25
+        result = pipeline_diagnostics(
+            dict(
+                time={**clock, "source_value": "private source text"},
+                quality={
+                    "integrity": "insufficient",
+                    "eligibility": "skipped",
+                    "diagnostics": findings,
+                },
+                assembly={"closure": "timeout"},
+            )
+        )
+        self.assertEqual(result["clock"], clock)
+        self.assertEqual(
+            (result["closure"], result["eligibility"], result["integrity"]),
+            ("timeout", "skipped", "insufficient"),
+        )
+        self.assertEqual(
+            result["findings"], [dict(code="timestamp_missing", field="/@timestamp")] * 24
+        )
+        self.assertEqual(result["findings_total"], 25)
+        self.assertNotIn("findings_total", pipeline_diagnostics({}))
+        self.assertEqual(
+            pipeline_diagnostics({"quality": {"diagnostics": []}})["findings_total"], 0
+        )
 
 
 class Observations(TestCase):

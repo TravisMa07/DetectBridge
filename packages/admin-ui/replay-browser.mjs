@@ -1,5 +1,6 @@
 // Drive the production console while the qualification harness dispatches native workers.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 
@@ -12,7 +13,7 @@ const lines = createInterface({ input: process.stdin });
 const exact = (role, name) => page.getByRole(role, { name, exact: true });
 async function press(element) {
   await element.focus();
-  await page.keyboard.press("Enter");
+  await element.page().keyboard.press("Enter");
 }
 async function reveal(locator) {
   await locator.waitFor({ state: "attached" });
@@ -20,16 +21,269 @@ async function reveal(locator) {
   while (await closed.count())
     await press(closed.first().locator(":scope > summary"));
 }
-async function login(token) {
-  await page.getByLabel("Bearer credential").fill(token);
-  await press(exact("button", "Connect"));
-  await exact("button", "Disconnect").waitFor();
+async function login(token, tab = page) {
+  await tab.getByLabel("Bearer credential").fill(token);
+  await press(tab.getByRole("button", { name: "Connect", exact: true }));
+  await tab.getByRole("button", { name: "Disconnect", exact: true }).waitFor();
 }
 const response = (method, path) =>
   page.waitForResponse(
     (r) =>
       r.request().method() === method && new URL(r.url()).pathname === path,
   );
+const workflow = (tab) =>
+  tab.getByRole("region", { name: "Detection workflow" });
+const kind = (graph, type) => graph.locator(`button[data-node-kind="${type}"]`);
+async function verifyEdge(graph, from, to) {
+  const endpoints = [
+    await from.getAttribute("data-node-id"),
+    await to.getAttribute("data-node-id"),
+  ];
+  assert.ok(endpoints.every(Boolean));
+  const matches = await graph
+    .locator("svg path[data-edge-from][data-edge-to]")
+    .evaluateAll(
+      (paths, [a, b]) =>
+        paths.filter(
+          (p) =>
+            p.dataset.edgeFrom === a &&
+            p.dataset.edgeTo === b &&
+            p.getTotalLength() > 0,
+        ).length,
+      endpoints,
+    );
+  assert.equal(matches, 1, "expected one drawn evidence relationship");
+}
+async function inspectNode(tab, node, target, index) {
+  await press(node);
+  await tab.waitForFunction(
+    ({ kind, index }) => {
+      const inspector = document.activeElement?.closest("[data-inspector]");
+      return (
+        inspector?.getAttribute("data-inspector") === kind &&
+        (index === undefined ||
+          inspector.getAttribute("data-index") === String(index))
+      );
+    },
+    { kind: target, index },
+  );
+  assert.equal(await node.getAttribute("aria-pressed"), "true");
+}
+async function verifyEvaluatedGraph(tab, detail, expected) {
+  const graph = workflow(tab);
+  const inputs = kind(graph, "input"),
+    event = kind(graph, "event"),
+    evaluation = kind(graph, "evaluation");
+  const manifest = kind(graph, "manifest"),
+    rule = kind(graph, "rule"),
+    detection = kind(graph, "detection");
+  await graph.waitFor();
+  const first = inputs.first();
+  await first.focus();
+  await tab.keyboard.press("End");
+  assert.ok(
+    await graph
+      .locator("button[data-node-id]")
+      .last()
+      .evaluate((el) => el === document.activeElement),
+  );
+  await tab.keyboard.press("Home");
+  assert.ok(await first.evaluate((el) => el === document.activeElement));
+  const candidates = await graph
+    .locator("button[data-node-id]")
+    .evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const box = n.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }),
+    );
+  const vertical = candidates.some((b) => b.y > candidates[0].y + 1);
+  await tab.keyboard.press(vertical ? "ArrowDown" : "ArrowRight");
+  assert.ok(await graph.locator("button[data-node-id]:focus").count());
+  assert.ok(!(await first.evaluate((el) => el === document.activeElement)));
+  assert.ok(
+    await tab.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+    ),
+    "workflow overflowed the page viewport",
+  );
+  assert.equal(await inputs.count(), expected.original_logs.length);
+  for (const loc of [event, evaluation, rule, detection])
+    assert.equal(await loc.count(), 1);
+  const grouped = expected.original_logs.length > 1;
+  assert.equal(await manifest.count(), grouped ? 1 : 0);
+  if (grouped) await verifyEdge(graph, manifest, event);
+  await verifyEdge(graph, event, evaluation);
+  await verifyEdge(graph, evaluation, rule);
+  await verifyEdge(graph, rule, detection);
+  assert.deepEqual(
+    detail.linked_member_indices,
+    expected.original_logs.map((_, i) => i),
+  );
+  assert.deepEqual(
+    detail.member_previews,
+    expected.original_logs.map((raw) => [...raw].slice(0, 96).join("")),
+  );
+  const manifestOutput = detail.outputs.find((o) => o.kind === "manifest");
+  if (grouped) {
+    assert.equal(detail.linked_manifest_output_id, manifestOutput.id);
+    assert.equal(detail.pipeline_diagnostics.closure, "timeout");
+  } else {
+    assert.equal(detail.linked_manifest_output_id, null);
+  }
+  const authored = expected.rule_evidence.yaml;
+  const ruleId = /^id: ([0-9a-f-]+)$/m.exec(authored)[1];
+  const sha = (input) => createHash("sha256").update(input).digest("hex");
+  const revision = sha(authored);
+  const detectionId =
+    "sha256:" +
+    sha(
+      JSON.stringify([
+        "detectbridge.p13.detection/1",
+        detail.processing_id,
+        ruleId,
+        revision,
+      ]),
+    );
+  assert.ok(
+    detail.matches.some(
+      (m) =>
+        m.id === ruleId &&
+        m.revision === revision &&
+        m.detection_id === detectionId,
+    ),
+  );
+  const outputIndex = detail.outputs.findIndex(
+    (o) => o.kind === "detection" && o.inner_key === detectionId,
+  );
+  assert.ok(outputIndex >= 0);
+  for (const [i, raw] of expected.original_logs.entries()) {
+    const step = inputs.nth(i);
+    await verifyEdge(graph, step, grouped ? manifest : event);
+    await inspectNode(tab, step, "member");
+    await tab.waitForFunction(
+      (text) =>
+        document.querySelector("pre[data-original]")?.textContent === text,
+      raw,
+    );
+  }
+  if (grouped) {
+    const index = detail.outputs.indexOf(manifestOutput);
+    await inspectNode(tab, manifest, "output", index);
+    const section = tab.locator(
+      `[data-inspector="output"][data-index="${index}"]`,
+    );
+    if (!(await section.locator("pre").isVisible()))
+      await press(section.locator("summary"));
+    const receipt = JSON.parse(await section.locator("pre").innerText());
+    assert.equal(receipt.id, detail.linked_manifest_output_id);
+    assert.equal(receipt.inner_key, expected.late_evidence.manifest);
+  }
+  await inspectNode(tab, event, "normalized");
+  await inspectNode(tab, evaluation, "evaluation");
+  await inspectNode(tab, rule, "match", 0);
+  const explanation = tab.getByLabel("Why this rule matched", { exact: true });
+  await explanation.waitFor();
+  assert.ok(
+    (await explanation.innerText()).includes(expected.rule_evidence.field),
+  );
+  const ruleUrl = tab.url();
+  await inspectNode(tab, detection, "output", outputIndex);
+  const outputUrl = tab.url();
+  const target = tab.locator(
+    `[data-inspector="output"][data-index="${outputIndex}"]`,
+  );
+  const identifiers = target.locator("pre");
+  if (!(await identifiers.isVisible())) await press(target.locator("summary"));
+  await identifiers.waitFor();
+  const shown = JSON.parse(await identifiers.innerText());
+  assert.equal(shown.id, detail.outputs[outputIndex].id);
+  assert.equal(shown.inner_key, detectionId);
+  const physical = detail.outputs[outputIndex].reference;
+  assert.deepEqual(shown.reference, physical);
+  await tab.keyboard.press("Escape");
+  assert.ok(await detection.evaluate((el) => el === document.activeElement));
+  await tab.goBack();
+  await tab.waitForURL(ruleUrl);
+  assert.equal(await rule.getAttribute("aria-pressed"), "true");
+  await tab.goForward();
+  await tab.waitForURL(outputUrl);
+  assert.equal(await detection.getAttribute("aria-pressed"), "true");
+  return {
+    inputs: await inputs.count(),
+    assembly: grouped,
+    member_previews_verified: detail.member_previews.length,
+    ...(grouped && { closure: detail.pipeline_diagnostics.closure }),
+    exact_detection: true,
+  };
+}
+async function verifyLate(timeline, token, expected) {
+  const tab = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await tab.goto(timeline);
+    await login(token, tab);
+    const pending = tab.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/v1/console/inputs",
+    );
+    await press(
+      tab.getByRole("link", { name: "Retained inputs", exact: true }),
+    );
+    const listing = await (await pending).json();
+    const receipt = expected.late_evidence.receipt;
+    const rows = listing.items.filter(
+      (row) =>
+        row.unit_id == null &&
+        row.members?.some(
+          ({ reference: ref }) =>
+            ref &&
+            ["topic", "topic_id", "partition", "offset", "value_sha256"].every(
+              (k) => ref[k] === receipt[k],
+            ),
+        ),
+    );
+    assert.equal(rows.length, 1);
+    const detailResponse = tab.waitForResponse((r) =>
+      new URL(r.url()).pathname.startsWith("/v1/console/events/"),
+    );
+    await press(
+      tab.locator('tr[data-occurrence="' + rows[0].id + '"] a').first(),
+    );
+    const detail = await (await detailResponse).json();
+    assert.equal(detail.event_id, null);
+    const graph = workflow(tab),
+      input = kind(graph, "input");
+    await graph.waitFor();
+    assert.equal(await input.count(), 1);
+    for (const absent of [
+      "manifest",
+      "event",
+      "evaluation",
+      "rule",
+      "detection",
+      "output",
+    ])
+      assert.equal(await kind(graph, absent).count(), 0);
+    await inspectNode(tab, input, "member");
+    await tab.waitForFunction(
+      (text) =>
+        document.querySelector("pre[data-original]")?.textContent === text,
+      expected.late_evidence.log,
+    );
+    const disposition = detail.dispositions.findIndex(
+      (d) =>
+        d.code === "late_evidence" &&
+        d.original_event_id === expected.event_id &&
+        d.original_manifest_id === expected.late_evidence.manifest,
+    );
+    assert.ok(disposition >= 0);
+    const late = kind(graph, "disposition").nth(disposition);
+    await verifyEdge(graph, input, late);
+    await inspectNode(tab, late, "disposition", disposition);
+    return true;
+  } finally {
+    await tab.close();
+  }
+}
 let trace, timeline, preview, accepted, stage;
 async function run(c) {
   if (c.op === "open") {
@@ -107,28 +361,44 @@ async function run(c) {
         "technical digest is visible before disclosure",
       );
     }
-    const choose = panel.getByLabel("Original record", { exact: true });
-    for (const [index, expected] of c.expected.original_logs.entries()) {
-      if (c.expected.original_logs.length > 1)
-        await choose.selectOption(String(index));
-      await page.waitForFunction(
-        (expected) =>
-          document.querySelector("pre[data-original]")?.textContent ===
-          expected,
-        expected,
-      );
+    const graphChecks = {};
+    for (const [layout, viewport] of Object.entries({
+      desktop: { width: 1440, height: 900 },
+      mobile: { width: 390, height: 844 },
+    })) {
+      stage = layout + " workflow graph";
+      await page.setViewportSize(viewport);
+      graphChecks[layout] = await verifyEvaluatedGraph(page, trace, c.expected);
     }
-    if (c.expected.original_logs.length > 1) await choose.selectOption("0");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const late = c.expected.late_evidence
+      ? await verifyLate(timeline, c.token, c.expected)
+      : null;
+    await inspectNode(page, kind(workflow(page), "rule"), "match", 0);
     stage = "recorded rule explanation";
     const rule = c.expected.rule_evidence;
-    const explanation = panel.getByLabel("Why this rule matched", { exact: true });
+    const explanation = panel.getByLabel("Why this rule matched", {
+      exact: true,
+    });
     await explanation.waitFor();
-    assert.ok(await panel.getByText(rule.title, { exact: true }).isVisible());
+    assert.ok(
+      await panel
+        .locator('[data-inspector="match"]')
+        .getByText(rule.title, { exact: true })
+        .first()
+        .isVisible(),
+    );
     const reason = await explanation.innerText();
     assert.ok(reason.includes(rule.field), "normalized rule field missing");
     assert.ok(reason.includes("Observed in event"), "event comparison missing");
-    assert.ok(reason.split(rule.value).length >= 3, "expected and observed values must both be visible");
-    assert.ok(reason.includes("Condition true"), "rule condition result missing");
+    assert.ok(
+      reason.split(rule.value).length >= 3,
+      "expected and observed values must both be visible",
+    );
+    assert.ok(
+      reason.includes("Condition true"),
+      "rule condition result missing",
+    );
     const source = explanation.locator("details").filter({
       has: page.getByText("View original Sigma rule", { exact: true }),
     });
@@ -147,6 +417,7 @@ async function run(c) {
     return {
       unit_id: trace.unit_id,
       original_logs_verified: c.expected.original_logs.length,
+      graph: { layouts: graphChecks, late_disposition_checked: late },
       explained_rule_field: rule.field,
       members: trace.members.map(({ reference }) => ({ reference })),
       command_sha256: trace.command_sha256,
@@ -312,7 +583,7 @@ async function run(c) {
   }
   if (c.op === "back") {
     // Return via the browser's own history, retaining the pinned first-page filters.
-    const maxHistory = 10 + trace.members.length;
+    const maxHistory = await page.evaluate(() => history.length);
     for (let i = 0; i < maxHistory && page.url() !== timeline; i++) {
       await page.goBack();
       await page.waitForFunction(() => document.readyState === "complete");

@@ -107,6 +107,11 @@ def verify(work, source, report):
             value="/usr/bin/whoami",
         ),
         original_logs=[row["raw"]["evidence"]["inline"] for row in audit["admissions"][:-1]],
+        late_evidence=dict(
+            receipt=original["late"]["late_receipt"],
+            manifest=original["late"]["manifest"],
+            log=audit["admissions"][-1]["raw"]["evidence"]["inline"],
+        ),
         event_id=original["late"]["event"],
         original_run_id=spec["request"]["original_run_id"],
         original_counts=literal,

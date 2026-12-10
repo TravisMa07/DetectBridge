@@ -130,6 +130,15 @@ def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows
             "console_trace_binding",
         )
         indexed = documents[(INDEX, one["id"])]
+        diag = detail["pipeline_diagnostics"]
+        require(
+            diag["eligibility"] == indexed["quality"]["eligibility"]
+            and diag["clock"]["basis"] == indexed["time"]["basis"]
+            and diag["findings_total"] == len(indexed["quality"]["diagnostics"])
+            and "received" not in diag["clock"]
+            and "processed" not in diag["clock"],
+            "console_projected_diagnostics",
+        )
         visible = detail["normalized"]
         require(
             visible == one["normalized"]

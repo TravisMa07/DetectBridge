@@ -605,3 +605,189 @@ article {
   display: block;
   margin-top: 0.25rem;
 }
+
+/* Give the selected graph the full investigation width; keep the pinned list below it. */
+.investigation.split {
+  display: flex;
+  flex-direction: column;
+}
+.investigation.split > * {
+  width: 100%;
+}
+.investigation.split .trace {
+  order: -1;
+}
+.workflow {
+  padding: 0;
+  overflow: hidden;
+  margin: 1.1rem 0;
+  border: 1px solid #baccca;
+  border-radius: 9px;
+}
+.workflow-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px 2px;
+}
+.workflow-heading h3 {
+  margin: 0;
+  color: #163e43;
+  font-size: 1.13rem;
+}
+.workflow-heading button {
+  margin: 0;
+  font-size: 0.83rem;
+}
+.graph-guide {
+  font-size: 0.83rem;
+  color: #425d63;
+  margin: 1px 18px 10px;
+}
+.graph-scroll {
+  overflow: auto;
+  max-height: min(65vh, 590px);
+  scrollbar-gutter: auto;
+  border-block: 1px solid #d6e2df;
+}
+.graph-canvas {
+  position: relative;
+  background-color: #f2f7f6;
+  background-image: radial-gradient(#b5c9c6 0.8px, transparent 0.9px);
+  background-size: 14px 14px;
+}
+.graph-canvas svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.graph-edge {
+  fill: none;
+  stroke: #658782;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.graph-edge.active {
+  stroke: #167166;
+  stroke-width: 2.5;
+}
+.graph-node {
+  --accent: #167668;
+  position: absolute;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  gap: 2px;
+  padding: 5px 9px 5px 12px;
+  background: #fff;
+  border: 1px solid #a8bdb9;
+  border-left: 3px solid var(--accent);
+  color: #173c3e;
+  border-radius: 6px;
+  box-shadow: 0 2px 4px #193e3710;
+}
+.graph-node:hover,
+.graph-node[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #f3faf8;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.graph-node:focus-visible {
+  outline-offset: 3px;
+  z-index: 1;
+}
+.node-kind {
+  font-family: system-ui, sans-serif;
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  font-weight: 700;
+  color: var(--accent);
+}
+.graph-node strong {
+  font-size: 0.83rem;
+  line-height: 1.17;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+.graph-rule,
+.graph-detection {
+  --accent: #954e16;
+}
+.graph-event,
+.graph-evaluation {
+  --accent: #315c89;
+}
+.graph-manifest,
+.graph-disposition {
+  --accent: #6a537f;
+}
+.graph-connections {
+  margin: 0;
+  padding: 8px 17px;
+  font-size: 0.83rem;
+  color: #3a5658;
+}
+.graph-connections ul {
+  padding-left: 1.3rem;
+}
+.inspector-head {
+  margin: 1.2rem 0 0.5rem;
+  padding: 0.4rem 0;
+  background: white;
+}
+.inspector-head h3 {
+  margin: 0;
+}
+.inspector-head button {
+  margin: 0;
+  font-size: 0.83rem;
+}
+.inspector-head.pinned {
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid #c9d8d6;
+  z-index: 2;
+}
+[data-inspector] {
+  scroll-margin-top: 4rem;
+}
+[data-inspector]:focus-visible {
+  outline: 2px solid #26786b;
+  outline-offset: 3px;
+}
+@media (max-width: 700px) {
+  .workflow-heading {
+    padding: 10px 10px 4px;
+  }
+  .graph-guide {
+    margin: 0 10px 8px;
+  }
+  .workflow-heading button {
+    padding: 6px 8px;
+  }
+  .trace {
+    padding: 12px;
+  }
+}
+.node-caption {
+  font-size: 0.73rem;
+  line-height: 1.3;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #476068;
+  font-weight: 400;
+}
+.graph-canvas {
+  background-image: radial-gradient(#c6d6d2 0.8px, transparent 0.9px);
+}

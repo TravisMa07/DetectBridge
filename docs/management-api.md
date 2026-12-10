@@ -258,6 +258,16 @@ Optional readers can be omitted for deployments that use a subset of the views.
    conditions retain their AND, OR or NOT structure. Expand **View original
    Sigma rule** to inspect the verified YAML and authored selection. A recorded detection can
    remain visible even when the condition or an individual result is unavailable.
+   Use **Detection workflow** to follow the recorded inputs, assembly, event,
+   evaluation and outputs. Select a node to inspect its evidence. Arrow keys
+   move between steps, Enter opens one, and Escape returns to the diagram.
+   Open **Connections** for a text list of relationships. The graph retains
+   occurrence boundaries and shows when its display limit is reached.
+   **Pipeline diagnostics** shows recorded input integrity, evaluation
+   eligibility, timestamp quality and the assembly closure reason where
+   available. A quality finding names its affected field. UTC clocks retain
+   their recorded precision and purpose. The search writer retains source
+   and first-observed times and omits receipt and processing clocks.
 2. Open Overview for pipeline observations. Select the scope and interval in the chart or
    equivalent table. Archive lag is a count of physical records pending at
    observation time. The chart retains up to 24 hours of 15-second samples;

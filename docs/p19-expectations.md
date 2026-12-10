@@ -62,3 +62,24 @@ and match semantics wherever the explanation includes them. A missing rule,
 unavailable field, compact aggregate or search projection alone cannot establish
 which predicate fired. Keep the detection and identify the available evidence
 in those cases. Full identities remain available in technical details.
+
+## Owner review — detection workflow graph
+
+From the archived audit trace, select each of the five source records and
+follow its recorded membership through the timeout assembly and event to
+evaluation, the original whoami rule and its detection. Selecting the rule
+must reveal the A condition and verified Sigma source. Selecting the output
+must reveal its own recorded identity. The sixth EOE record arrived late and
+belongs on its own input/disposition graph. A shared event ID or a matching
+timestamp is insufficient to link occurrences. A search projection can
+identify a recorded detection while its physical archive output is unknown.
+When a relationship is missing or ambiguous, show its evidence boundary.
+The graph must work by keyboard and on a narrow screen. Limit large graphs
+explicitly and keep the detailed trace accessible.
+
+For each evaluated event, expose the producer's recorded eligibility, input
+integrity, timestamp quality and normalization diagnostic codes when present.
+In the audit example, timeout is the assembler's closure reason. It is not
+a measurement of time spent by an individual worker. Missing measurements
+must never appear as zero. Receiving and processing clock fields describe
+their recorded observations; do not infer per-stage latency from source time.

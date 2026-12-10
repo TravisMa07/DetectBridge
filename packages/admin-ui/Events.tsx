@@ -11,12 +11,8 @@ import {
   type Connection,
 } from "./console";
 
-export type Match = {
-  id: string;
-  revision: string;
-  detection_id: string;
-  title?: string | null;
-};
+import { RuleEvaluation, type Match } from "./RuleEvaluation";
+export type { Match } from "./RuleEvaluation";
 export type Ref = {
   topic: string;
   offset: number;
@@ -68,6 +64,7 @@ export type EventRow = {
   availability: string;
 };
 export type EventDetail = EventRow & {
+  explanations_limited?: boolean;
   dispositions?: { kind: string; action?: string; code?: string }[];
   unit_id?: string | null;
   plan_sha256?: string;
@@ -482,6 +479,20 @@ function Detail({
             {utc(d.time ?? d.arrival_time)} ·{" "}
             <span>{d.availability.replaceAll("_", " ")}</span>
           </p>
+          {d.matches.length > 0 && (
+            <button
+              className="secondary"
+              onClick={() => {
+                const target =
+                  panel.current?.querySelector<HTMLElement>(".matched-rule");
+                const group = target?.closest("details");
+                if (group) group.open = true;
+                target?.focus();
+              }}
+            >
+              Inspect matched {d.matches.length === 1 ? "rule" : "rules"}
+            </button>
+          )}
           <ol className="flow" aria-label="Recorded processing flow">
             <li>
               <InputNode
@@ -503,50 +514,12 @@ function Detail({
             )}
             {Object.keys(d.counts).length > 0 && (
               <li>
-                <details open>
-                  <summary>Rule evaluation</summary>
-                  <div className="outcomes">
-                    {Object.entries(d.counts)
-                      .filter(([, n]) => n > 0)
-                      .map(([key, count]) => (
-                        <span className={"count " + key} key={key}>
-                          {key.replaceAll("_", " ")} · {count}
-                        </span>
-                      ))}
-                  </div>
-                  <details>
-                    <summary>All recorded counts</summary>
-                    <ul>
-                      {Object.entries(d.counts).map(([key, count]) => (
-                        <li key={key}>
-                          {key.replaceAll("_", " ")} · {count}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                  {d.matches.length > 0 && (
-                    <ul className="matches">
-                      {d.matches.map((m, i) => (
-                        <li key={i}>
-                          <strong>
-                            {m.title ?? "Matched rule " + (i + 1)}
-                          </strong>
-                          {m.detection_id && <p>Detection recorded</p>}
-                          <details>
-                            <summary>Rule and detection identifiers</summary>
-                            <Facts
-                              values={{
-                                "Rule ID": m.id,
-                                Revision: m.revision,
-                                Detection: m.detection_id,
-                              }}
-                            />
-                          </details>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </details>
+                <RuleEvaluation
+                  counts={d.counts}
+                  matches={d.matches}
+                  limited={d.explanations_limited}
+                  projection={profile === "search"}
+                />
               </li>
             )}
             {!!d.outputs?.length && (

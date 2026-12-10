@@ -544,3 +544,64 @@ article {
 .source-cell {
   min-width: 7.5rem;
 }
+.matched-rule {
+  padding: 0.8rem 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.flow .matched-rule h4 {
+  font-size: 1rem;
+  margin: 0;
+}
+.matched-rule h5 {
+  font-size: 0.88rem;
+  margin: 0.75rem 0 0.35rem;
+}
+.matched-rule > .scope {
+  margin: 0.2rem 0;
+}
+.condition-group p,
+.condition-leaf p {
+  margin: 0.2rem 0;
+}
+.condition-group ul {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding-left: min(2vw, 0.8rem);
+  border-left: 2px solid #afc7c3;
+}
+.condition-group li + li {
+  margin-top: 0.45rem;
+}
+.condition-group small,
+.condition-leaf small {
+  color: #476268;
+  font-size: 0.78rem;
+}
+.condition-leaf {
+  background: #f1f6f5;
+  border-radius: 4px;
+  padding: 0.55rem 0.7rem;
+}
+.condition-leaf code {
+  font-size: 0.85rem;
+}
+.observed-value {
+  display: flex;
+  gap: 0.25rem 0.5rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.observed-value > span {
+  color: #3c555a;
+  font-size: 0.82rem;
+}
+.match-reason {
+  font-size: 1rem;
+  line-height: 1.55;
+  margin: 0.55rem 0;
+  color: #1f3c3b;
+}
+.wildcard-note {
+  display: block;
+  margin-top: 0.25rem;
+}

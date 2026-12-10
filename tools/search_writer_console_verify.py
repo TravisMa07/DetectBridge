@@ -19,7 +19,7 @@ def require(condition, code):
         raise StackError(code)
 
 
-def configure_reader(stack, folder):
+def configure_reader(stack, folder, plan=None):
     """Provision only within the disposable qualification project via its admin certificate."""
     security = stack.folder / "security"
     keyfile = folder / "admin-key.pem"
@@ -79,6 +79,7 @@ def configure_reader(stack, folder):
                 ca=str(security / "ca.pem"),
                 username=name,
                 password=password,
+                **({"plan": str(plan)} if plan else {}),
             )
         ),
     )
@@ -109,7 +110,10 @@ def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows
     )
     query = dict(profile="search", limit="1", **scope)
     with tempfile.TemporaryDirectory(prefix="detectbridge-p19-reader-") as temp:
-        search = configure_reader(writer.stack, Path(temp))
+        folder = Path(temp)
+        plan = folder / "plan.json"
+        private_text(plan, json.dumps(oracle.plan))
+        search = configure_reader(writer.stack, folder, plan)
         first = search.events(query)
         require(len(first["items"]) == 1 and first["next_cursor"], "console_first_page")
         one = first["items"][0]
@@ -132,6 +136,50 @@ def qualify(writer, runs, oracle, time_event, add_late, skipped, skipped_windows
             and bool(visible.get("event"))
             and all(indexed["event"][k] == v for k, v in visible["event"].items()),
             "console_normalized_event_fields",
+        )
+        # The public P12 fixture selects exactly this Image, independent of the expression renderer.
+        rule_id = "72000000-0000-4000-8000-000000000001"
+        target = next(
+            doc
+            for (index, _), doc in documents.items()
+            if index == INDEX and any(m["id"] == rule_id for m in doc["matches"])
+        )
+
+        def selected(reader, snapshot):
+            decision = reader.detail(
+                target["processing_id"], dict(profile="search", snapshot=snapshot)
+            )
+            return next(m for m in decision["matches"] if m["id"] == rule_id)
+
+        matched = selected(search, first["snapshot"])
+        rule_yaml = (
+            Path(__file__).resolve().parents[1]
+            / "packages/linux-adapters/fixtures/rules/image-match.yml"
+        ).read_text()
+        condition = matched["explanation"]["condition"]
+        require(
+            matched["explanation"]["status"] == "recorded_match"
+            and matched["title"] == "Synthetic P12 whoami image"
+            and matched["explanation"]["rule_yaml"] == rule_yaml
+            and condition["field"] == "process.executable"
+            and condition["expected"] == condition["observed"] == "/usr/bin/whoami",
+            "console_original_projected_rule",
+        )
+        # Keep the recorded match if the operator deploys a different valid compiled plan.
+        from management_search_plan import digest
+
+        different = dict(oracle.plan)
+        del different["bundle_sha256"]
+        different["rules"] = [r for r in different["rules"] if r["id"] != rule_id]
+        different["bundle_sha256"] = digest(different)
+        plan.write_text(json.dumps(different))
+        other = Search(folder / "reader.json")
+        wrong = selected(other, other.events(query)["snapshot"])
+        require(
+            wrong["explanation"]["status"] == "unavailable"
+            and "condition" not in wrong["explanation"]
+            and wrong["detection_id"] == matched["detection_id"],
+            "console_unrelated_plan_no_condition",
         )
         windows = search.detail(skipped_windows, dict(profile="search", snapshot=first["snapshot"]))
         require(

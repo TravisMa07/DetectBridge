@@ -173,7 +173,7 @@ class AdminBrowserTests(unittest.TestCase):
             items: dict[str, tuple[dict, None, dict]] = {}
             for n in keys:
                 identity = f"{n:064x}"
-                row = dict(
+                row: dict = dict(
                     id=identity,
                     unit_id=identity,
                     event_id="sha256:" + identity,
@@ -206,6 +206,78 @@ class AdminBrowserTests(unittest.TestCase):
                     assembly=dict(mode="standalone"),
                     time_basis="source",
                 )
+                if n == 4:
+                    # A display fixture with alternatives and negation. The recorded match
+                    # alone does not establish which alternative was used by the evaluator.
+                    def predicate(field, expected, observed, status, truth):
+                        return dict(
+                            op="string",
+                            comparison="equals (case-insensitive)",
+                            field=field,
+                            expected=expected,
+                            observed=observed,
+                            observed_status=status,
+                            truth=truth,
+                        )
+
+                    row["matches"][0].update(
+                        title="Synthetic account activity",
+                        explanation=dict(
+                            status="recorded_match",
+                            logsource={"product": "windows", "category": "process_creation"},
+                            rule_yaml_status="verified",
+                            rule_yaml="title: Synthetic account activity\ndetection:\n  principal:\n    User: Alice\n",
+                            condition=dict(
+                                op="and",
+                                truth="true",
+                                children=[
+                                    predicate("user.name", "Alice", "ALICE", "present", "true"),
+                                    dict(
+                                        op="or",
+                                        truth="true",
+                                        children=[
+                                            dict(
+                                                predicate(
+                                                    "process.name",
+                                                    "task*",
+                                                    ["task-a", "task-b"],
+                                                    "present",
+                                                    "unproven",
+                                                ),
+                                                comparison="matches wildcard (case-insensitive)",
+                                            ),
+                                            dict(
+                                                op="not",
+                                                truth="unproven",
+                                                children=[
+                                                    predicate(
+                                                        "host.name",
+                                                        "lab",
+                                                        None,
+                                                        "missing",
+                                                        "unproven",
+                                                    )
+                                                ],
+                                            ),
+                                        ],
+                                    ),
+                                ],
+                            ),
+                        ),
+                    )
+                    row["counts"]["matched"] = 2
+                    row["matches"].append(
+                        dict(
+                            id="test-rule-2",
+                            revision="c" * 64,
+                            detection_id="sha256:" + "e" * 64,
+                            title="Second recorded rule",
+                            explanation=dict(
+                                status="unavailable",
+                                reason="The original detection output is unavailable.",
+                            ),
+                        )
+                    )
                 if n in (5, 6):
                     # P13c windows_skipped and auth_negative count predictions.
                     row["counts"] = dict(
@@ -243,6 +315,12 @@ class AdminBrowserTests(unittest.TestCase):
                 members=[member],
                 dispositions=[dict(kind="preservation", code="late_evidence")],
             )
+            proofs = {
+                (key, match["detection_id"]): match.pop("explanation")
+                for key, (item, _, _) in items.items()
+                for match in item["matches"]
+                if "explanation" in match
+            }
             return Catalog(
                 prefix,
                 worker,
@@ -258,6 +336,7 @@ class AdminBrowserTests(unittest.TestCase):
                         display_original(late_line.encode(), member["evidence_sha256"]),
                     )
                 },
+                explanations=proofs,
             )
 
         archive = ArchiveConsole(None)
@@ -315,6 +394,7 @@ class AdminBrowserTests(unittest.TestCase):
                     self.assertEqual(keys(second), [4])
                     ui("link", label=second["rows"][0]["event"])
                     ui("text", text="Processing trace", exact=True)
+                    ui("ruleExplanation")
                     ui("link", label="Sources & rules")
                     ui("back")
                     ui("text", text="Processing trace", exact=True)

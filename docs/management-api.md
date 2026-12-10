@@ -212,7 +212,12 @@ reader on `detectbridge-tagged-events-v1` with search and point-in-time creation
 permissions. Put its settings in a user-owned mode-0600 JSON file. The required
 keys are `host` (localhost or numeric loopback), `port` (integer), `ca` (trusted
 CA file), `username` and `password`. The browser receives filtered summaries.
-Setting up this reader requires the deployment administrator's search credentials.
+To show rule conditions for matching search detections, set the optional
+`plan` key to the absolute server-side path of the trusted P13 v2 compiled
+plan (user-owned mode 0600, up to 4 MiB). The reader checks the plan against the event's recorded bundle, rule
+revision and processing versions. Detections from other revisions remain
+inspectable with their recorded match and evidence availability. Setting up
+the reader requires the deployment administrator's search credentials.
 
 For named plan, candidate and suite selectors, install a mode-0600 JSON array
 as the reviewed catalog. Each row has exactly four keys: `kind` (plan,
@@ -248,6 +253,11 @@ Optional readers can be omitted for deployments that use a subset of the views.
    16 KiB. The preview shows its byte count and identifies truncated or
    base64 content. Choose the search profile for indexed event, host, user
    and process fields. P13c retains references to its original input.
+   On a matched event, choose **Inspect matched rule**. Read the condition from
+   the original rule alongside the value recorded for this event. Grouped
+   conditions retain their AND, OR or NOT structure. Expand **View original
+   Sigma rule** to inspect the verified YAML and authored selection. A recorded detection can
+   remain visible even when the condition or an individual result is unavailable.
 2. Open Overview for pipeline observations. Select the scope and interval in the chart or
    equivalent table. Archive lag is a count of physical records pending at
    observation time. The chart retains up to 24 hours of 15-second samples;

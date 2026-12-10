@@ -26,6 +26,7 @@ from management_api import RequestError, source_name
 from management_archive_read import archive_read
 from management_log_fields import normalized_fields
 from management_replay import read_request
+from management_rule_explanation import explain, rule_source, unavailable
 
 OUTCOMES = {
     "matched",
@@ -133,6 +134,7 @@ class Catalog:
     unresolved_inputs: dict = field(default_factory=dict)
     originals: dict = field(default_factory=dict)
     projection_bytes: int = 0
+    explanations: dict = field(default_factory=dict)
 
 
 def public_member(record_id, evidence, reference):
@@ -328,13 +330,22 @@ def project(header, rows, graph, prefix, objects=None):
         compat = graph["bundles"][bundle]["manifest"]["compatibility_sha256"]
         policies[compat][bundle] = max(policies[compat].get(bundle, 0), command["revision"])
 
-    titles = {}
+    rules = {}
     for bundle, closure in graph["bundles"].items():
         if "plan" in closure:
-            for rule in json.loads(closure["plan"])["rules"]:
+            plan = json.loads(closure["plan"])
+            plan_digest = history.sha(closure["plan"])
+            for rule in plan["rules"]:
                 title = yaml.safe_load(rule["yaml"]).get("title")
-                if isinstance(title, str):
-                    titles[bundle, rule["id"], rule["revision"]] = title[:256]
+                rules[bundle, plan_digest, rule["id"], rule["revision"]] = dict(
+                    title=title[:256] if isinstance(title, str) else None,
+                    expression=rule["expression"],
+                    evaluator=plan["evaluator"],
+                    source_details=rule_source(rule),
+                )
+    explanations = {}
+    explanation_bytes = 0
+    retained_sources = set()
     items = {}
     size = preview_bytes
     for coord, env in graph["outputs"].items():
@@ -404,6 +415,7 @@ def project(header, rows, graph, prefix, objects=None):
             reasons.add("manifest_unavailable")
 
         matches = {}
+        verified_detections: dict[str, int] = defaultdict(int)
         diagnostics: dict[str, int] = {}
         outputs = []
         for where in sorted(output_coords):
@@ -421,6 +433,8 @@ def project(header, rows, graph, prefix, objects=None):
                 continue
             if out["kind"] == "detection":
                 matches[inner["detection_id"]] = (inner["rule"]["id"], inner["rule"]["revision"])
+                if inner["attribution"] == doc["attribution"]:
+                    verified_detections[inner["detection_id"]] += 1
             if out["kind"] == "processing":
                 diagnostics[inner["category"]] = (
                     diagnostics.get(inner["category"], 0) + inner["rule_set"]["count"]
@@ -463,6 +477,40 @@ def project(header, rows, graph, prefix, objects=None):
         uid = executor.digest([env["output_id"], physical[coord]])
         arrival = max((v for name in inputs for _, v in wire_times.get(name, [])), default=-1)
         compatible = policies[env["compatibility_sha256"]]
+        public_matches = []
+        detail_cost = 0
+        for match in doc["matches"]:
+            identity = match["detection_id"]
+            rule_key = (env["bundle_sha256"], env["plan_sha256"], match["id"], match["revision"])
+            rule = rules.get(rule_key)
+            public_matches.append(dict(match, title=rule["title"] if rule else None))
+            # Detail-only payloads have separate per-occurrence and per-prefix limits.
+            if detail_cost >= 32 * 1024 or explanation_bytes >= history.MIB:
+                continue
+            proof = explain(
+                rule,
+                event,
+                doc["attribution"]["evaluator"],
+                verified_detections[identity] == 1
+                and "ambiguous_output" not in reasons
+                and matches.get(identity) == (match["id"], match["revision"]),
+            )
+            cost = len(history.encoded(proof)) + len(uid) + len(identity)
+            yaml_bytes = len(history.encoded(proof["rule_yaml"])) if "rule_yaml" in proof else 0
+            unique_cost = cost - (yaml_bytes if rule_key in retained_sources else 0)
+            if yaml_bytes and (
+                detail_cost + cost > 32 * 1024 or explanation_bytes + unique_cost > history.MIB
+            ):
+                del proof["rule_yaml"]
+                proof["rule_yaml_status"] = "size_limit"
+                cost -= yaml_bytes
+                unique_cost = cost
+            if detail_cost + cost <= 32 * 1024 and explanation_bytes + unique_cost <= history.MIB:
+                explanations[uid, identity] = proof
+                detail_cost += cost
+                explanation_bytes += unique_cost
+                if "rule_yaml" in proof:
+                    retained_sources.add(rule_key)
         row = dict(
             id=uid,
             unit_id=uid,
@@ -475,10 +523,7 @@ def project(header, rows, graph, prefix, objects=None):
             time_basis=meta["time"]["basis"],
             arrival_time=utc_millis(arrival),
             counts=doc["counts"],
-            matches=[
-                dict(m, title=titles.get((env["bundle_sha256"], m["id"], m["revision"])))
-                for m in doc["matches"]
-            ],
+            matches=public_matches,
             normalized=normalized_fields(event),
             log_excerpt=first_excerpt,
             revision=env["revision"],
@@ -561,7 +606,8 @@ def project(header, rows, graph, prefix, objects=None):
         },
         unresolved,
         originals,
-        size,
+        size + explanation_bytes,
+        explanations,
     )
 
 
@@ -898,15 +944,35 @@ class ArchiveConsole:
         entry = cat.items.get(uid) or cat.unresolved_inputs.get(uid)
         check(entry is not None, 404, "event_unavailable")
         row = entry[0]
-        return bounded(
-            dict(
-                row,
-                snapshot=cat.digest,
-                observed_at=cat.observed_at,
-                availability=row_availability(row, failure, original_issue),
-                log_excerpt=None if failure else row.get("log_excerpt"),
-            )
+        detail = dict(
+            row,
+            matches=[],
+            snapshot=cat.digest,
+            observed_at=cat.observed_at,
+            availability=row_availability(row, failure, original_issue),
+            log_excerpt=None if failure else row.get("log_excerpt"),
         )
+        # Preserve every existing match identity even when the full condition set exceeds
+        # the response ceiling. Reserve space for a single explicit overflow indicator.
+        room = history.MIB - 8192 - len(history.encoded(dict(detail, matches=row["matches"]))) - 32
+        for match in row["matches"]:
+            proof = cat.explanations.get((uid, match["detection_id"]))
+            if failure:
+                proof = unavailable("Archive verification is unavailable.")
+            if proof is None:
+                proof = unavailable("The original condition exceeds the archive display limit.")
+            added = len(history.encoded({"explanation": proof}))
+            if added > room and "rule_yaml" in proof:
+                proof = {k: v for k, v in proof.items() if k != "rule_yaml"}
+                proof["rule_yaml_status"] = "size_limit"
+                added = len(history.encoded({"explanation": proof}))
+            if added <= room:
+                detail["matches"].append(dict(match, explanation=proof))
+                room -= added
+            else:
+                detail["matches"].append(match)
+                detail["explanations_limited"] = True
+        return bounded(detail)
 
     def original(self, uid, query):
         check(

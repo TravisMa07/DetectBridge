@@ -362,6 +362,7 @@ def needs_search(paths):
                     "tools/check_search_writer",
                     "tools/management_search",
                     "tools/management_log_fields.py",
+                    "tools/management_rule_explanation.py",
                     "packages/admin-ui/",
                     "tools/tests/test_search_writer",
                 )
@@ -523,6 +524,8 @@ def needs_maintenance(paths):
         "tools/management_api.py",
         "tools/management_search.py",
         "tools/management_log_fields.py",
+        "tools/management_rule_explanation.py",
+        "tools/management_search_plan.py",
         "tools/management_browser_verify.py",
         "tools/management_qualification.py",
         "tools/management_store.py",

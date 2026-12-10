@@ -6,7 +6,7 @@ import uuid
 from lifecycle_archive_graph import manifest_for
 from lifecycle_archive_verify import JARS, archive_command, main, register_objects, write
 from lifecycle_preservation import READER_SHA
-from lifecycle_runtime_cases import WORKERS, packet, require
+from lifecycle_runtime_cases import FIXTURES, WORKERS, packet, require
 from management_archive_console import ArchiveConsole
 from management_browser_verify import verify_live_paging
 from management_observations import collect
@@ -94,6 +94,12 @@ def qualify(qual, work, validator, report):
             dict(
                 event_id=cases[0]["expected"]["event_id"],
                 original_run_id=cases[0]["run_id"],
+                rule_evidence=dict(
+                    yaml=(FIXTURES / "rules/a-windows.yml").read_text(),
+                    title="P15 original synthetic Alice lifecycle test",
+                    field="user.name",
+                    value="Alice",
+                ),
                 original_logs=[cases[0]["admissions"][0]["raw"]["evidence"]["inline"]],
                 original_counts=literal["A"]["counts"],
                 current_counts=literal["B"]["counts"],

@@ -63,6 +63,8 @@ class MaintenanceGateTests(unittest.TestCase):
             "tools/management_retention_verify.py",
             "tools/management_retention_browser.py",
             "tools/management_api.py",
+            "tools/management_rule_explanation.py",
+            "tools/management_search_plan.py",
             "tools/management_search.py",
             "tools/management_test_postgres.sh",
             "tools/management_sql/004_observations.sql",

@@ -114,6 +114,72 @@ async function command(c) {
       );
       break;
     }
+    case "ruleExplanation": {
+      const trace = page.getByRole("complementary", {
+        name: "Processing trace",
+      });
+      const cards = trace.getByRole("article", {
+        name: "Why this rule matched",
+      });
+      await press("Inspect matched rules");
+      assert.equal(await cards.count(), 2);
+      const card = cards.first();
+      assert(await card.evaluate((el) => el === document.activeElement));
+      const contents = await card.innerText();
+      for (const phrase of [
+        "Synthetic account activity",
+        "The event satisfied each requirement in this group.",
+        "Rule applies to windows · process creation",
+        "Detection recorded",
+        "All of the following",
+        "At least one of the following",
+        "Negation of the following condition",
+        "Branch result unproven",
+        "Field absent from the recorded event",
+        "matches wildcard pattern",
+        "(case-insensitive)",
+      ])
+        assert(contents.includes(phrase), phrase);
+      const leaf = card.locator(".condition-leaf").first();
+      assert.match(
+        await leaf.locator("p").innerText(),
+        /user.name equals Alice/,
+      );
+      assert.match(await leaf.locator(".observed-value").innerText(), /ALICE/);
+      assert.deepEqual(
+        await card
+          .locator(".condition-leaf")
+          .nth(1)
+          .locator(".observed-value code")
+          .allTextContents(),
+        ["task-a", "task-b"],
+      );
+      assert(!/[0-9a-f]{64}/.test(contents));
+      await cards
+        .nth(1)
+        .getByText("The original detection output is unavailable.", {
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(await cards.nth(1).locator(".condition-leaf").count(), 0);
+      const source = card.getByText("View original Sigma rule", {
+        exact: true,
+      });
+      assert.equal(await card.locator("pre").isVisible(), false);
+      await source.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(
+        await card.locator("pre").textContent(),
+        "title: Synthetic account activity\ndetection:\n  principal:\n    User: Alice\n",
+      );
+      const ids = card.getByText("Rule and detection identifiers", {
+        exact: true,
+      });
+      await ids.focus();
+      await page.keyboard.press("Enter");
+      await card.getByText("test-rule", { exact: true }).waitFor();
+      break;
+    }
     case "undecided": {
       const trace = page.getByRole("complementary", {
         name: "Processing trace",

@@ -14,7 +14,7 @@ from pathlib import Path
 import historical
 from lifecycle import Store
 from lifecycle_archive_verify import JARS, file_hash, write
-from lifecycle_runtime_cases import AUTHORITY, ROOT, packet, require
+from lifecycle_runtime_cases import AUTHORITY, FIXTURES, ROOT, packet, require
 from management_archive_console import ArchiveConsole
 from management_qualification import management_harness
 from management_replay import ReplayConfig
@@ -100,6 +100,12 @@ def verify(work, source, report):
     audit = next(c for c in packet("source-cases")["cases"] if c["id"] == "audit-whoami")
     # The EOE arrived after the original timeout closed this five-member event.
     expected = dict(
+        rule_evidence=dict(
+            yaml=(FIXTURES / "rules/a-linux.yml").read_text(),
+            title="Synthetic P12 whoami image",
+            field="process.executable",
+            value="/usr/bin/whoami",
+        ),
         original_logs=[row["raw"]["evidence"]["inline"] for row in audit["admissions"][:-1]],
         event_id=original["late"]["event"],
         original_run_id=spec["request"]["original_run_id"],

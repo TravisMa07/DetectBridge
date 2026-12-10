@@ -9,8 +9,11 @@ import ssl
 import time
 from urllib.parse import unquote
 
+import yaml
 from management_api import RequestError, object_fields, secret, source_name
 from management_log_fields import SEARCH_FIELDS, normalized_fields
+from management_rule_explanation import unavailable
+from management_search_plan import SearchPlan
 
 INDEX = "detectbridge-tagged-events-v1"
 OUTCOMES = {
@@ -152,7 +155,7 @@ def summary(hit):
         arrival_time=None,
         normalized=normalized_fields(source),
         counts=source["counts"],
-        matches=source["matches"],
+        matches=[fields(m, ("id", "revision", "detection_id")) for m in source["matches"]],
         revision=None,
         bundle_sha256=source["versions"]["bundle_sha256"],
         availability="projection_only",
@@ -163,12 +166,29 @@ class Search:
     def __init__(self, config):
         cfg = json.loads(secret(config), object_pairs_hook=object_fields)
         if (
-            set(cfg) != {"host", "port", "ca", "username", "password"}
+            set(cfg) - {"plan"} != {"host", "port", "ca", "username", "password"}
             or cfg["host"] not in {"localhost", "127.0.0.1", "::1"}
             or type(cfg["port"]) is not int
             or not 1 <= cfg["port"] <= 65535
         ):
             raise ValueError("invalid_search_config")
+        self.plan = None
+        self.plan_error = (
+            "This projection records the match but does not contain the original rule condition."
+        )
+        if "plan" in cfg:
+            try:
+                self.plan = SearchPlan(cfg.pop("plan"))
+            except (
+                ValueError,
+                TypeError,
+                KeyError,
+                OSError,
+                AttributeError,
+                RecursionError,
+                yaml.YAMLError,
+            ):
+                self.plan_error = "The configured original rule plan could not be verified."
         self.cfg = cfg
         self.tls = ssl.create_default_context(cafile=cfg["ca"])
         self.snapshots = {}
@@ -305,6 +325,11 @@ class Search:
             kind="tagged",
             unit_id=None,
             versions=fields(src["versions"], VERSIONS),
+            matches=self.plan.matches(row, src["versions"])
+            if self.plan
+            else [
+                dict(match, explanation=unavailable(self.plan_error)) for match in row["matches"]
+            ],
             members=[member(e, src.get("evidence_source", {})) for e in src["evidence"]],
             outputs=[
                 dict(kind="detection", id=m["detection_id"], reference=None) for m in src["matches"]

@@ -112,6 +112,35 @@ All 75 management tests passed with PostgreSQL and Chromium enabled. The
 repository check ran 581 tests with 19 opt-in skips, and passed static checks.
 The five-phase managed-retirement browser case also passed on the revised UI.
 
+## Owner review — rule explanations
+
+Commit `e6c3efc` freezes the original Linux A rule's executable selection
+and the Windows A rule's user selection. The authenticated audit demo matched
+the normalized field `process.executable` against `/usr/bin/whoami`. The
+actual value was `/usr/bin/whoami`. Desktop and narrow-screen Chromium
+checks activated the matched-rule shortcut and opened the original A YAML.
+The distinct B selection `/bin/false` did not appear in the A explanation.
+Compound conditions preserve grouping. The recorded result does not establish
+which alternative in a successful multi-branch OR was visited. Such branch
+results remain explicitly unproven. Technical identities stay collapsed.
+The retained native Chromium journey verified the authored rule byte for
+byte, checked the expected and observed executable, and completed both replay
+modes. Its sanitized report SHA-256 is
+`c9b4af0c69efa4e77f17b1777b5bb0afdf6ba991ecd267a13ac74b9805ca5cf5`
+(attempt `588b610b02b848968de48795e4282a0f`). All 84 management tests
+passed with PostgreSQL and Chromium enabled. The repository check ran 590
+tests with 19 opt-in skips and passed lint, formatting and type checks.
+
+In a separate ARM64 check, the production P13c Java writer projected a retained
+P13b broker record. The production search detail adapter consumed that document
+through an injected search response and verified the original rule, scope and
+executable. A different plan or detection identity could not supply a condition.
+When a projected field was missing, the verified original Sigma remained
+accessible. Sanitized report SHA-256:
+`7e17540ab9cdd854fceb43557344d71252a56faf88a077eacf9a176595096a69`.
+An additional local OpenSearch node timed out during startup. The hosted
+P13c gate exercises the real TLS transport and production writer together.
+
 ## Reproduction
 
 The native journey uses an isolated PostgreSQL database, freshly provisioned

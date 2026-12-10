@@ -17,6 +17,15 @@ route accepts a snapshot, an occurrence and a member ordinal. The server
 checks membership and the original evidence digest before presenting a bounded
 preview. Search shows its projected fields and recorded references.
 
+The rule-evaluation review adds the original rule condition beside the event
+values it tested. Resolve the rule using its recorded bundle and revision.
+Show the compiled expression with its grouping, the normalized field path
+and the original event value. Present a rule match as recorded. Mark a branch
+result as known only when the recorded outcome and expression logically
+establish it. A successful OR can leave the individual branch unknown.
+The operator can expand the original Sigma source when its revision is
+verified. An unavailable plan leaves the recorded detection accessible.
+
 ## Which evidence can answer each question?
 
 | Operator question | Producer, identity and time basis | Granularity and retention boundary |

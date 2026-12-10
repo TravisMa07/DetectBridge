@@ -144,6 +144,8 @@ class SearchWriterTests(unittest.TestCase):
         for path in (
             "packages/integration-writer/src/main/java/Projection.java",
             "contracts/search-writer/v1/projection.schema.json",
+            "tools/management_rule_explanation.py",
+            "tools/management_search_plan.py",
             "tools/search_writer_qualification.py",
             "packages/windows-adapters/src/main/java/WindowsAdapter.java",
             "packages/integration-job/src/main/java/Machine.java",

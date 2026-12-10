@@ -292,6 +292,150 @@ class ArchiveConsoleTests(unittest.TestCase):
                 self.assertEqual(load.call_count, 1)
                 self.assertEqual(self.server.failure, "archive_integrity_failed")
 
+    def test_rule_explanation_requires_matching_detection_and_original_plan(self):
+        rule_yaml = "title: Inspect executable\n"
+        revision = historical.sha(rule_yaml.encode())
+        rule = dict(
+            id="rule",
+            revision=revision,
+            yaml=rule_yaml,
+            logsource={"product": "linux"},
+            expression={"op": "integer", "field": "process.pid", "value": 31},
+        )
+        evaluator = "detectbridge-java/2.0.0"
+        plan = historical.encoded(dict(evaluator=evaluator, rules=[rule]))
+        attribution = dict(
+            evaluator=evaluator, compiler="compiler", selector="selector", enrichment="enrichment"
+        )
+        match = dict(id="rule", revision=revision, detection_id="detection")
+        common = dict(
+            worker_id=WORKER,
+            command_sha256="command",
+            bundle_sha256=BUNDLE,
+            revision=1,
+            origin_incarnation="incarnation",
+            plan_sha256=historical.sha(plan),
+            compatibility_sha256="compat",
+        )
+        original = dict(id="source", version="1")
+        meta = dict(
+            run_id=RUN,
+            evidence=[],
+            source_contract=original,
+            source=dict(namespace="synthetic", instance="host"),
+            time=dict(basis="source"),
+            processing={},
+            assembly={},
+        )
+        event = {
+            "@timestamp": "2020-01-01T00:00:00Z",
+            "event": {"id": "event"},
+            "process": {"pid": 31},
+            "detectbridge": meta,
+        }
+        tagged = dict(
+            common,
+            kind="tagged",
+            inner_key="tagged",
+            output_id="tagged",
+            document=dict(
+                event=event,
+                processing_id="proc",
+                manifest=None,
+                matches=[match],
+                attribution=attribution,
+                counts=dict(quality_skipped=0, evaluation_error=0, configuration_blocked=0),
+            ),
+        )
+        detection = dict(
+            common,
+            kind="detection",
+            inner_key="detection",
+            output_id="det",
+            document=dict(
+                run_id=RUN,
+                processing_id="proc",
+                event_id="event",
+                detection_id="detection",
+                rule=rule,
+                attribution=attribution,
+            ),
+        )
+        header = dict(
+            manifest=dict(
+                common=dict(cluster_id="cluster", deployment_id="deployment", topics={}),
+                workers=[],
+                objects=[],
+            ),
+            heads={},
+        )
+
+        def inspect(outputs):
+            wires = [
+                dict(
+                    topic="out",
+                    offset=i,
+                    partition=0,
+                    topic_id="out-id",
+                    timestamp=1000 + i,
+                    value=base64.b64encode(historical.encoded(output)).decode(),
+                )
+                for i, output in enumerate(outputs)
+            ]
+            graph = dict(
+                inputs={},
+                outputs={("out", i): out for i, out in enumerate(outputs)},
+                commands={},
+                bundles={BUNDLE: {"plan": plan}},
+            )
+            catalog = project(header, wires, graph, "1" * 64)
+            self.publish(catalog)
+            summary = self.server.events({})["items"][0]
+            self.assertNotIn("explanation", summary["matches"][0])
+            self.assertNotIn("rule_yaml", json.dumps(summary))
+            return self.server.detail(summary["id"], {"snapshot": catalog.digest})["matches"][0][
+                "explanation"
+            ]
+
+        proof = inspect([tagged, detection])
+        self.assertEqual(proof["condition"]["observed"], 31)
+        self.assertEqual(proof["rule_yaml"], rule_yaml)
+        for records in (
+            [tagged],
+            [tagged, detection, detection],
+            [dict(tagged, plan_sha256="unrelated"), detection],
+            [tagged, dict(detection, command_sha256="other-command")],
+            [tagged, dict(detection, document=dict(detection["document"], event_id="other-event"))],
+            [tagged, dict(detection, document=dict(detection["document"], attribution={}))],
+        ):
+            unlinked = inspect(records)
+            self.assertEqual(unlinked["status"], "unavailable")
+            self.assertNotIn("condition", unlinked)
+            self.assertNotIn("rule_yaml", unlinked)
+
+    def test_large_match_set_preserves_all_identities_under_detail_limit(self):
+        row, unit, times = occurrence("large", 1)
+        matches = [dict(id=str(i), revision=BUNDLE, detection_id=str(i)) for i in range(20)]
+        row.update(matches=matches, assembly={"details": "x" * (historical.MIB - 16000)})
+        proof = dict(
+            status="recorded_match",
+            condition={"op": "string", "expected": "a" * 512},
+            rule_yaml_status="verified",
+            rule_yaml="source" * 2200,
+        )
+        catalog = replace(
+            self.catalog,
+            items={"large": (row, unit, times)},
+            explanations={("large", m["id"]): proof for m in matches},
+        )
+        self.publish(catalog)
+        detail = self.server.detail("large", {"snapshot": catalog.digest})
+        self.assertEqual([m["id"] for m in detail["matches"]], [m["id"] for m in matches])
+        self.assertTrue(detail["explanations_limited"])
+        self.assertEqual(detail["matches"][0]["explanation"]["rule_yaml_status"], "size_limit")
+        self.assertNotIn("rule_yaml", detail["matches"][0]["explanation"])
+        self.assertLessEqual(len(historical.encoded(detail)), historical.MIB - 8192)
+
     def test_cached_prefixes_share_a_total_projection_budget(self):
         from management_archive_console import LIMIT
 

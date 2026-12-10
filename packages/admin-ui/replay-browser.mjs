@@ -119,6 +119,21 @@ async function run(c) {
       );
     }
     if (c.expected.original_logs.length > 1) await choose.selectOption("0");
+    stage = "recorded rule explanation";
+    const rule = c.expected.rule_evidence;
+    const explanation = panel.getByLabel("Why this rule matched", { exact: true });
+    await explanation.waitFor();
+    assert.ok(await panel.getByText(rule.title, { exact: true }).isVisible());
+    const reason = await explanation.innerText();
+    assert.ok(reason.includes(rule.field), "normalized rule field missing");
+    assert.ok(reason.includes("Observed in event"), "event comparison missing");
+    assert.ok(reason.split(rule.value).length >= 3, "expected and observed values must both be visible");
+    assert.ok(reason.includes("Condition true"), "rule condition result missing");
+    const source = explanation.locator("details").filter({
+      has: page.getByText("View original Sigma rule", { exact: true }),
+    });
+    await press(source.locator(":scope > summary"));
+    assert.equal(await source.locator("pre").textContent(), rule.yaml);
     stage = "trace identifiers";
     const command = panel
       .getByText(trace.command_sha256, { exact: true })
@@ -132,6 +147,7 @@ async function run(c) {
     return {
       unit_id: trace.unit_id,
       original_logs_verified: c.expected.original_logs.length,
+      explained_rule_field: rule.field,
       members: trace.members.map(({ reference }) => ({ reference })),
       command_sha256: trace.command_sha256,
       outputs: trace.outputs,

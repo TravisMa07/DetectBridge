@@ -83,3 +83,17 @@ In the audit example, timeout is the assembler's closure reason. It is not
 a measurement of time spent by an individual worker. Missing measurements
 must never appear as zero. Receiving and processing clock fields describe
 their recorded observations; do not infer per-stage latency from source time.
+
+## Analyst investigation follow-up
+
+Within the same profile and time window, surrounding activity includes an
+unmatched event with the same recorded entity. Equal timestamps alone cannot
+establish a relationship. Source coverage distinguishes missing measurements
+from zero and provides a path to recorded exceptions. Selecting a Sigma clause
+shows the available observed value and distinguishes raw evidence from the
+normalized field and reconstructed explanation. Comparing two occurrences
+preserves missing versus null values and hides equal fields on request.
+Group repeat matches only for a shared rule and known host in the selected
+scope, preserve individual occurrence links and count a repeated occurrence
+once per group. Label bounded or partial results and keep unknown identities
+out of inferred relationships.

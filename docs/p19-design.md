@@ -122,3 +122,11 @@ observed failures and limits before owner review. P20 can reuse stage names
 (input, normalization, assembly, evaluation, search, archive), UTC intervals and
 units. Controlled throughput, latency, memory curves and benchmark artifacts
 belong to its separate Capacity view.
+
+## Analyst investigation follow-up to PR 78
+
+Extend the existing read-only console with event-centered entity timelines, source
+coverage, Sigma clause inspection, occurrence comparison and optional grouping
+by rule and host. Use existing authenticated profile and occurrence boundaries.
+Show the time basis, filters and limits behind aggregates or related events.
+Preserve the raw timeline, graph selection and expandable technical identities.

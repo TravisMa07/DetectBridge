@@ -132,6 +132,7 @@ caps are planned; finite operational limits are still required.
 - [Historical archive replay](docs/historical-replay.md)
 - [Explicit current-policy archive replay](docs/current-replay.md)
 - [Local infrastructure and qualification](docs/local-stack.md)
+- [Capacity measurement and completed-run viewer](docs/capacity.md)
 - [Kafka/Flink replay transport](docs/transport.md)
 - [Compiler/evaluator slice](docs/detection.md)
 - [OpenSearch metadata writer](docs/writer.md)

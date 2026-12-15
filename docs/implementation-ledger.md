@@ -434,3 +434,11 @@ Started on P18 main at `49d6e5e`. The [design](p19-design.md) records producer
 boundaries and bounded queries. The [browser expectations](p19-expectations.md)
 were frozen at `d24e95f`. The [P19 ledger](p19-ledger.md) tracks local checks,
 native qualification and owner review.
+
+## P20 capacity measurement
+
+Base `7b454b4`. [Design](p20-design.md) and [independent expectations](p20-expectations.md)
+were frozen in `2272ae5`. The [operator guide](capacity.md) describes the
+isolated Java and P13 source-to-search measurements, offline report and
+authenticated completed-run viewer. The [qualification ledger](p20-ledger.md)
+separates local burst evidence from continuous capacity and release gates.

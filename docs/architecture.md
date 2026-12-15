@@ -342,3 +342,8 @@ returning an original or a bounded preview. Search provides the indexed
 event fields. Management readers coordinate access to the native archive
 reader across the listener and replay worker. Replay preview and execution bind the same archive prefix and keep
 the existing isolated run identity. See the [console design](p19-design.md).
+
+P20 applies A04 and A08 in a separate [bounded measurement profile](p20-design.md).
+The management listener reads digest-approved completed artifacts only.
+The measurement process uses a dedicated P13 deployment. No worker, checkpoint,
+archive or rule semantics change.

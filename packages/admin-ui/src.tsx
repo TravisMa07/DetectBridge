@@ -1,3 +1,4 @@
+import { Capacity } from "./Capacity";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -304,6 +305,7 @@ function App() {
               </button>
             )}
             {view === "overview" && <Overview read={read} params={params} />}
+            {view === "capacity" && <Capacity read={read} />}
             {view === "events" && <Events read={read} params={params} />}
             {view === "replays" && (
               <Replays

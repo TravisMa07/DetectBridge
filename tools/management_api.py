@@ -221,6 +221,10 @@ def make_server(
                 return 200, archive.preview(self.json_body(1024 * 1024))
             if self.command != "GET":
                 raise RequestError(404, "not_found")
+            if path == "capacity" and not query:
+                from capacity import approved
+
+                return 200, approved()
             if path == "observations":
                 from management_observations import series
 

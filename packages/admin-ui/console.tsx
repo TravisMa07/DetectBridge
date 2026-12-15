@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 export const views = {
   events: "Events & detections",
   overview: "Overview",
+  capacity: "Capacity",
   replays: "Replays",
   sources: "Sources & rules",
 } as const;

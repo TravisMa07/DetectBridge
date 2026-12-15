@@ -78,3 +78,13 @@ authenticated bounded console GETs. No caller filesystem paths, arbitrary
 payloads, credentials, execution controls or Overview changes. Offer run and
 point selection, equivalent keyboard table and charts, expandable identities
 and explicit unavailable or invalid evidence states.
+
+## Additional small-heap profile, frozen after the first timeout
+
+The first deployed run stopped during repeat two. Preserve that failure.
+For a separate run on the shared Docker VM use fixed 256 MiB Kafka and
+512 MiB OpenSearch initial and maximum heaps in the private Compose project.
+Keep the container limits, writer, checkpoint, schedule, oracle, reporting
+and 60-second stop unchanged. Do not pool the two runs or infer that heap
+pressure caused the timeout. Record the profile and Docker VM resources
+with each completed measurement.

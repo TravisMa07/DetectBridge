@@ -255,11 +255,39 @@ def report(run):
     )
 
 
-def read_run(path, expected=None):
+def diagnostic(run):
+    """Show verified prefixes locally. Never compute a passing load for a partial run."""
+    check("completed" not in run and len(run["bursts"]) <= 7)
+    result: dict = dict(status="incomplete", sha256=digest(run), reconciled=[], pending=None)
+    start = 0
+    steps = [1, 2, 8, 24, 2, 8, 24]
+    for i, point in enumerate(run["bursts"]):
+        n = steps[i]
+        if "readback" not in point:
+            check(i == len(run["bursts"]) - 1)
+            samples = point["samples"]
+            result["pending"] = dict(
+                requested=n,
+                acknowledged=len(point.get("offsets", [])),
+                last_observation=samples[-1] if samples else None,
+            )
+            break
+        result["reconciled"].append(
+            dict(warmup=i == 0, **summarize(point, start, n, number(run["prepare_ns"])))
+        )
+        start += n
+    return result
+
+
+def load_private(path):
     from management_api import object_fields, secret
 
     raw = secret(path, maximum=256 * 1024)
-    run = json.loads(raw, object_pairs_hook=object_fields)
+    return json.loads(raw, object_pairs_hook=object_fields)
+
+
+def read_run(path, expected=None):
+    run = load_private(path)
     check(expected is None or digest(run) == expected)
     return report(run)
 
@@ -293,4 +321,7 @@ if __name__ == "__main__":
 
     cli = argparse.ArgumentParser()
     cli.add_argument("run", type=Path)
-    print(json.dumps(read_run(cli.parse_args().run), sort_keys=True, indent=2))
+    cli.add_argument("--diagnose-partial", action="store_true")
+    args = cli.parse_args()
+    output = diagnostic(load_private(args.run)) if args.diagnose_partial else read_run(args.run)
+    print(json.dumps(output, sort_keys=True, indent=2))

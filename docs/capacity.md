@@ -43,6 +43,17 @@ bundles and source revision alongside the run. A partial file records progress
 and cannot be approved as a complete measurement. Preserve it on failure.
 Diagnose the failed dependency and use a fresh folder for a new attempt.
 
+When Docker is unavailable, use the same input plan and built JAR to run
+just the five Java operations. This produces components.json with the
+individual timings. It cannot be approved as a deployed run. For a failed
+deployment, the local diagnostic shows only the reconciled prefix and the
+last pending observation. It computes no highest load.
+
+```sh
+uv run --locked python tools/capacity_components.py .cache/java-only --auth "$AUTH"
+uv run --locked python tools/capacity.py --diagnose-partial .cache/burst-01/partial.json
+```
+
 ## Interpret
 
 Version 1 stores warmup in bursts[0], then repeats of 2, 8 and 24 records.
@@ -99,3 +110,6 @@ following against an isolated database.
 export PATH="$PWD/.cache/node/bin:$PATH"
 bash tools/management_test_postgres.sh uv run --locked python tools/capacity_browser.py .cache/burst-01/run.json
 ```
+
+The browser check saves desktop and 360-pixel screenshots beneath
+`.cache/capacity-browser/<run digest>/` for private review.

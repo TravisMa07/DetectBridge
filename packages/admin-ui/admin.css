@@ -793,7 +793,7 @@ article {
 }
 .capacity-plots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 32px;
   margin-bottom: 26px;
 }
@@ -829,4 +829,14 @@ article {
   border-color: #185960;
   background: #e2f1ed;
   font-weight: bold;
+}
+@media (min-width: 1200px) {
+  .capacity-plots {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .capacity-plots {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

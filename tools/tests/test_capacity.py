@@ -172,6 +172,16 @@ class Capacity(unittest.TestCase):
             path.write_bytes(c.canonical(run))
             with self.assertRaises(ValueError):
                 c.read_run(path, report["id"])
+        partial = dict(run)
+        partial.pop("completed")
+        partial["failure"] = "StackError"
+        partial["bursts"] = [*bursts[:2], dict(requested=8, samples=[], offsets=[])]
+        diagnostic = c.diagnostic(partial)
+        self.assertEqual(len(diagnostic["reconciled"]), 2)
+        self.assertIsNone(diagnostic["pending"]["last_observation"])
+        self.assertNotIn("highest", diagnostic)
+        with self.assertRaises(ValueError):
+            c.report(partial)
         bursts.pop()
         with self.assertRaises(ValueError):
             c.report(run)

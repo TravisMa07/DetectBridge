@@ -20,7 +20,7 @@ try {
   await page.getByRole("button", { name: "Connect" }).press("Enter");
   await page.getByText(/Measurement evidence is unavailable/).waitFor();
   const picker = page.getByLabel("Measured run");
-  await picker.press("ArrowDown");
+  await picker.press("2");
   await page.getByRole("heading", { name: "Load points" }).waitFor();
   const rows = page
     .getByRole("region", { name: "Load point table" })
@@ -57,20 +57,30 @@ try {
     );
     await page.getByText(b.utc, { exact: false }).first().waitFor();
   }
+  if (data.capture) {
+    await page.screenshot({ path: data.capture, fullPage: true });
+  }
   await page.getByText("Point values and evidence digests").press("Enter");
-  await page.getByText(data.bursts.at(-1).readback, { exact: false }).waitFor();
+  await page
+    .locator("details[open] pre")
+    .filter({ hasText: data.bursts.at(-1).readback })
+    .waitFor();
   await page.setViewportSize({ width: 360, height: 780 });
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  await page.getByText("Point values and evidence digests").press("Enter");
   await page.locator(".capacity-plots button").first().press("Enter");
   assert.equal(
     await rows.first().getByRole("button").getAttribute("aria-pressed"),
     "true",
   );
-  await picker.press("ArrowDown");
+  if (data.narrow) {
+    await page.screenshot({ path: data.narrow, fullPage: true });
+  }
+  await picker.press("3");
   await page
     .getByText(/Measurement evidence is invalid or incomplete/)
     .waitFor();

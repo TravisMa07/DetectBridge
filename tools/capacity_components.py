@@ -61,3 +61,46 @@ def measure(folder, auth):
         cases=sha(CASES.read_bytes()),
         samples=[json.loads(line) for line in output.splitlines()],
     )
+
+
+if __name__ == "__main__":
+    import argparse
+    import os
+    import platform
+    from pathlib import Path
+
+    from capacity import canonical, digest, percentiles
+    from capacity_run import command, utc
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--auth", type=Path, required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    root = args.folder.resolve()
+    if not root.is_relative_to((ROOT / ".cache").resolve()):
+        parser.error("choose a new private directory under .cache")
+    root.mkdir(mode=0o700)
+    data = measure(root, args.auth)
+    data.update(
+        version=1,
+        scope="Java components only",
+        completed=utc(),
+        source=command("git", "rev-parse", "HEAD"),
+        os=platform.platform(),
+        java=command(".cache/jdk/bin/java", "--version").splitlines()[0],
+        jar=sha(JAR.read_bytes()),
+        plan=sha(PLAN.read_bytes()),
+        probe=sha((ROOT / "tools/CapacityComponents.java").read_bytes()),
+    )
+    (root / "components.json").write_bytes(canonical(data))
+    print(digest(data))
+    for s in data["samples"]:
+        t = s["ns"]
+        print(
+            s["stage"],
+            "ops/s",
+            [50e9 / sum(series) for series in (t[:50], t[50:])],
+            "p50/p95/p99 ms",
+            percentiles(t),
+        )

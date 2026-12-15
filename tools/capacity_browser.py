@@ -18,6 +18,8 @@ from management_store import Store
 def verify(path):
     run = json.loads(secret(path, maximum=262144))
     key = capacity.digest(run)
+    screenshots = capacity.ROOT.parent / "capacity-browser" / key
+    screenshots.mkdir(parents=True, mode=0o700, exist_ok=True)
     store = Store(secret(os.environ["DETECTBRIDGE_TEST_PG_DSN_FILE"]))
     store.migrate()
     with tempfile.TemporaryDirectory() as tmp:
@@ -47,7 +49,8 @@ def verify(path):
                             url=f"http://127.0.0.1:{server.server_port}",
                             token=token,
                             bursts=run["bursts"][1:],
-                            id=key,
+                            capture=str(screenshots / "desktop.png"),
+                            narrow=str(screenshots / "narrow.png"),
                         )
                     ),
                     text=True,

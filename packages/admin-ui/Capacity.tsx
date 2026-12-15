@@ -73,6 +73,12 @@ function Results({ run }: { run: Run }) {
               " records cleared within 20 seconds in both repeats"}
         </h2>
         <p>
+          {run.highest !== null && (
+            <>
+              The highest passing window averaged{" "}
+              <strong>{fmt(run.highest / 20)} events/s</strong>.{" "}
+            </>
+          )}
           One synthetic Windows Security burst per window. Kafka → Flink →
           OpenSearch, with archive disabled. Nine distinct test rules. Each
           event matches one rule.
@@ -195,7 +201,8 @@ function Results({ run }: { run: Run }) {
       <section aria-live="polite">
         <h2>{label(p)}</h2>
         <p>
-          {p.utc} · {p.observations} offset observations
+          {p.utc} · {p.observations} offset observation
+          {p.observations === 1 ? "" : "s"}
           {p.generator_limited ? " · Generator limited" : ""}
         </p>
         <Facts

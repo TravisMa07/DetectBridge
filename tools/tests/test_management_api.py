@@ -50,6 +50,15 @@ class LoopbackCase(unittest.TestCase):
 
 
 class HttpBoundary(LoopbackCase):
+    def test_capacity_requires_authentication_and_has_no_controls(self):
+        self.start(Mock())
+        path = "/v1/console/capacity"
+        auth = {"Authorization": "Bearer " + self.token}
+        self.assertEqual(self.request("GET", path)[0], 401)
+        self.assertEqual(self.request("POST", path, headers=auth)[0], 404)
+        self.assertEqual(self.request("GET", path + "?path=private", headers=auth)[0], 404)
+        self.assertEqual(self.request("GET", path, headers=auth)[0], 200)
+
     def test_missing_credential_rejected_before_access(self):
         store = Mock()
         self.start(store)

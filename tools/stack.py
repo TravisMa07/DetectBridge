@@ -223,6 +223,7 @@ class Stack:
         if self.folder.is_symlink():
             raise StackError("unsafe_project_state")
         self.port = port
+        self.capacity_overlay: Path | None = None
         self.lock = load_json(DEPLOY / "images.lock.json")
 
     def image(self, name):
@@ -402,6 +403,8 @@ class Stack:
             "--file",
             DEPLOY / "compose.yml",
         ]
+        if self.capacity_overlay:
+            command += ["--file", self.capacity_overlay]
         if state.get("transport_bundle"):
             command += ["--file", self.folder / "transport.compose.json"]
         if state.get("writer_bundle"):

@@ -304,3 +304,10 @@ The preview writer reserves 128 MiB of free space. It stops admitting new
 digests when the private requests directory reaches 4,096 entries or 128 MiB.
 At that boundary, existing requests can still run and retry. Retain the files
 needed by unfinished jobs when backing up or changing the deployment.
+
+## Inspect an approved capacity run
+
+[Capacity](capacity.md) reads completed local measurements through an
+authenticated GET. A run is visible only after explicit digest approval.
+Use the table or charts to inspect each repeat and trace it to the retained
+sample file. Overview and replay controls are unchanged.
